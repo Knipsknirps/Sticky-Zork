@@ -22,7 +22,7 @@ jobs:
       - name: Build firmware
         run: pio run -e sticky
       - name: Build serial interpreter prototype
-        run: pio run -e sticky-serial
+        run: SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-serial.defaults' pio run -e sticky-serial
       - name: Run host tests
         run: |
           c++ -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror -pedantic \
@@ -49,7 +49,6 @@ jobs:
           test -f .pio/build/sticky/partitions.bin
           test -f .pio/build/sticky/firmware.bin
           python3 simulator/merge.py .pio/build/sticky .pio/build/sticky/sticky-flash.bin
-          python3 simulator/merge.py .pio/build/sticky-serial .pio/build/sticky-serial/sticky-serial-flash.bin
       - name: Upload firmware images
         uses: actions/upload-artifact@v6
         with:
@@ -61,13 +60,11 @@ jobs:
             .pio/build/sticky/sticky-flash.bin
           include-hidden-files: true
           if-no-files-found: error
-      - name: Upload serial prototype
+      - name: Upload serial prototype app
         uses: actions/upload-artifact@v6
         with:
           name: sticky-serial-prototype
-          path: |
-            .pio/build/sticky-serial/firmware.bin
-            .pio/build/sticky-serial/sticky-serial-flash.bin
+          path: .pio/build/sticky-serial/firmware.bin
           include-hidden-files: true
           if-no-files-found: error
 
@@ -84,14 +81,7 @@ jobs:
           path: firmware
       - name: Test simulator wrapper
         run: python3 -m unittest discover -s simulator -p 'test_*.py'
-      - name: Download serial prototype
-        uses: actions/download-artifact@v7
-        with:
-          name: sticky-serial-prototype
-          path: serial-firmware
       - name: Build simulator
         run: docker build -f simulator/Dockerfile -t sticky-zork-simulator .
       - name: Boot the firmware
         run: docker run --rm --network none -v "$PWD/firmware:/firmware:ro" sticky-zork-simulator --flash /firmware/sticky-flash.bin
-      - name: Boot the serial prototype
-        run: docker run --rm --network none -v "$PWD/serial-firmware:/firmware:ro" sticky-zork-simulator --flash /firmware/sticky-serial-flash.bin --expect-bocfel

@@ -4,6 +4,13 @@
 
 #include <array>
 
+#ifdef STICKY_USE_PSRAM_BSS
+#include "esp_attr.h"
+#define BOCFEL_PSRAM_BSS_ATTR EXT_RAM_BSS_ATTR
+#else
+#define BOCFEL_PSRAM_BSS_ATTR
+#endif
+
 #ifdef ZTERP_ICU
 #include <unicode/uchar.h>
 #endif
@@ -69,12 +76,12 @@ std::array<uint16_t, UINT8_MAX + 1> zscii_to_unicode;
 //
 // The first table will translate invalid Unicode characters to zero;
 // the second, to a question mark.
-std::array<uint8_t, UINT16_MAX + 1> unicode_to_zscii;
-std::array<uint8_t, UINT16_MAX + 1> unicode_to_zscii_q;
+BOCFEL_PSRAM_BSS_ATTR std::array<uint8_t, UINT16_MAX + 1> unicode_to_zscii;
+BOCFEL_PSRAM_BSS_ATTR std::array<uint8_t, UINT16_MAX + 1> unicode_to_zscii_q;
 
 // Convenience table: pass through all values 0–255, but yield a question mark
 // for others.
-std::array<uint8_t, UINT16_MAX + 1> unicode_to_latin1;
+BOCFEL_PSRAM_BSS_ATTR std::array<uint8_t, UINT16_MAX + 1> unicode_to_latin1;
 
 // Convert ZSCII to Unicode line-drawing/rune characters.
 std::array<uint16_t, UINT8_MAX + 1> zscii_to_font3;

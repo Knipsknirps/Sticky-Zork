@@ -71,13 +71,13 @@ Mit installiertem PlatformIO Core lässt sich das ESP-IDF-Projekt bauen; die ben
 pio run -e sticky
 ```
 
-Der separate Interpreter-Prototyp wird mit `pio run -e sticky-serial` gebaut. Er verändert die Hardwarediagnose nicht.
+Der separate Interpreter-Prototyp wird mit `SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-serial.defaults' pio run -e sticky-serial` gebaut. Er benötigt das Octal-PSRAM des Sticky und verändert die Hardwarediagnose nicht.
 
-Der GitHub-Actions-Workflow `Firmware` baut und prüft beide Varianten. Das Artefakt `sticky-firmware` enthält das Diagnoseabbild `sticky-flash.bin`; `sticky-serial-prototype` enthält `sticky-serial-flash.bin` und die einzelne App `firmware.bin`. Beide vollständigen Abbilder werden auch im Simulator gestartet. Ein erfolgreicher Simulatorlauf bestätigt **nicht** die Funktion der echten Peripherie oder eine Spielsitzung.
+Der GitHub-Actions-Workflow `Firmware` baut und prüft beide Varianten. Das Artefakt `sticky-firmware` enthält das Diagnoseabbild `sticky-flash.bin`; `sticky-serial-prototype` enthält ausschließlich die einzelne App `firmware.bin`. Nur die Diagnosevariante wird im Simulator gestartet. Der serielle Prototyp verwendet externes PSRAM, das QEMU nicht nachbildet; Simulatorläufe bestätigen daher weder seine Ausführung noch eine Spielsitzung.
 
 ### Experimenteller Bocfel-Prototyp
 
-Eine eigene Zork-I-Datei als `games/zork1.z3` auf einer FAT-formatierten MicroSD bereitstellen; Storydateien sind nicht enthalten. Die serielle Variante starten und am USB-Serial/JTAG-Anschluss ein Terminal mit 115200 Baud und Zeilenende CR verwenden. Die Spielausgabe und Befehle laufen nur über das Terminal, nicht über Display und Touch. Das Display zeigt den Prototypstatus und den SD-Mount. Die Karte muss beim Start bereits eingelegt sein.
+Eine eigene Zork-I-Datei als `games/zork1.z3` auf einer FAT-formatierten MicroSD bereitstellen; Storydateien sind nicht enthalten. Die **serielle Einzel-App `firmware.bin` darf nicht direkt an Adresse `0x0` installiert werden**. Sie ist für einen separaten Launcher-App-Slot vorgesehen und setzt voraus, dass Bootloader, Partitionstabelle und Launcher erhalten bleiben. Die serielle Variante am USB-Serial/JTAG-Anschluss mit einem Terminal bei 115200 Baud und Zeilenende CR bedienen. Die Spielausgabe und Befehle laufen nur über das Terminal, nicht über Display und Touch. Das Display zeigt den Prototypstatus und den SD-Mount. Die Karte muss beim Start bereits eingelegt sein.
 
 Dies ist ein **ungetesteter Geräteprototyp**: Eingabe, Dateizugriff und längere Laufzeit auf dem Sticky müssen noch geprüft werden. Der generische Bocfel-Dateidialog erwartet bei Save/Restore einen vollständigen Pfad, zum Beispiel `/sdcard/zork1.sav`; vorhandene Dateien können dabei überschrieben werden. Nur eine gesicherte Testkarte verwenden. Die Touchdiagnose bleibt über das normale `sticky`-Abbild verfügbar.
 
