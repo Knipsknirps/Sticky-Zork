@@ -45,3 +45,21 @@ jobs:
             .pio/build/sticky/firmware.bin
           include-hidden-files: true
           if-no-files-found: error
+
+  simulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download firmware images
+        uses: actions/download-artifact@v7
+        with:
+          name: sticky-firmware
+          path: firmware
+      - name: Test simulator wrapper
+        run: python3 -m unittest discover -s simulator -p 'test_*.py'
+      - name: Build simulator
+        run: docker build -f simulator/Dockerfile -t sticky-zork-simulator .
+      - name: Boot the firmware
+        run: docker run --rm --network none -v "$PWD/firmware:/firmware:ro" sticky-zork-simulator

@@ -71,7 +71,26 @@ Mit installiertem PlatformIO Core lässt sich das ESP-IDF-Projekt bauen; die ben
 pio run -e sticky
 ```
 
-Der GitHub-Actions-Workflow `Firmware` führt den Firmware-Build und die Host-Tests ebenfalls bei Änderungen an `main`, bei Pull Requests und auf manuellen Start aus. Die erzeugten Firmware-, Bootloader- und Partitionstabellen-Binärdateien stehen beim erfolgreichen Lauf als Artefakt `sticky-firmware` bereit. Das aktuelle Gerüst gibt lediglich Startinformationen über die serielle Konsole aus.
+Der GitHub-Actions-Workflow `Firmware` führt den Firmware-Build, die Host-Tests und den Simulator-Test ebenfalls bei Änderungen an `main`, bei Pull Requests und auf manuellen Start aus. Die erzeugten Firmware-, Bootloader- und Partitionstabellen-Binärdateien stehen beim erfolgreichen Build als Artefakt `sticky-firmware` bereit. Das aktuelle Gerüst gibt lediglich Startinformationen über die serielle Konsole aus.
+
+### ESP32-S3-Simulator
+
+Der Simulator startet die drei unveränderten Firmwaredateien in Espressifs QEMU-Variante und prüft die serielle Startausgabe. Voraussetzung ist Docker. Die Firmwaredateien müssen zuvor mit `pio run -e sticky` gebaut oder aus dem GitHub-Actions-Artefakt heruntergeladen werden.
+
+```sh
+docker build -f simulator/Dockerfile -t sticky-zork-simulator .
+docker run --rm -v "$(pwd)/.pio/build/sticky:/firmware:ro" sticky-zork-simulator
+```
+
+Beim Download des Artefakts stattdessen das Verzeichnis mit `bootloader.bin`, `partitions.bin` und `firmware.bin` auf `/firmware` einbinden. Das erzeugte Flash-Abbild ist temporär; die Eingabedateien werden nicht verändert.
+
+QEMU emuliert hier den ESP32-S3 mit 8 MB PSRAM und einem 32-MB-SPI-Flashmodell. Das 32-MB-Modell wird durch einen kleinen Patch auf der festgelegten [Espressif-QEMU-Version](https://github.com/espressif/qemu/tree/esp-develop-9.2.2-20261109) aktiviert; der ungepatchte Emulator unterstützt für den ESP32-S3 nur bis zu 16 MB Flash. Die QEMU-Lizenz und der Patch liegen im Container unter `/usr/local/share/licenses/qemu/`. Der Simulator bildet weder das Sticky-E-Ink-Display noch Touch, MicroSD, Energieverbrauch oder andere Board-Peripherie nach und ersetzt keinen Hardwaretest.
+
+Die Tests des Simulator-Wrappers laufen ohne Docker:
+
+```sh
+python3 -m unittest discover -s simulator -p 'test_*.py'
+```
 
 ## Geeignete bestehende Projekte
 
