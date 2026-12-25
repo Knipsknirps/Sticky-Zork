@@ -71,6 +71,8 @@ Mit installiertem PlatformIO Core lässt sich das ESP-IDF-Projekt bauen; die ben
 pio run -e sticky
 ```
 
+Der GitHub-Actions-Workflow `Firmware` führt den Firmware-Build und die Host-Tests ebenfalls bei Änderungen an `main`, bei Pull Requests und auf manuellen Start aus.
+
 ## Geeignete bestehende Projekte
 
 ### reTerminal Sticky
