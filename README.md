@@ -6,9 +6,9 @@ Der erste Schwerpunkt sind **Zork I, Zork II und Zork III**. Die Firmware soll e
 
 ## Projektstatus
 
-Implementiert sind derzeit das PlatformIO-/ESP-IDF-Projektgerüst, ein host-testbares UI-Kernmodul mit begrenztem Textverlauf und Kommandoeingabe sowie die Metadaten für die drei Story-Dateien. Das Gerät zeigt noch keine E-Ink-Oberfläche; auch Interpreter und MicroSD-Zugriff fehlen noch.
+Implementiert sind das PlatformIO-/ESP-IDF-Projektgerüst, ein host-testbares UI-Kernmodul und eine **Hardware-Diagnose** für Display, Touch und MicroSD. Die Diagnose ist noch nicht auf echter Hardware verifiziert. Ein Interpreter, die Spieloberfläche und Save/Restore fehlen weiterhin; Zork ist noch nicht spielbar.
 
-Die erste konkrete Entwicklungsstufe ist ein Bocfel-Port-Prototyp. Anschließend folgen Display-/Touch-Anbindung, MicroSD, Save/Restore und die schrittweise Integration von Zork I bis III.
+Nach dem Hardwaretest folgen ein Bocfel-Port-Prototyp, die Spieloberfläche, Save/Restore und die schrittweise Integration von Zork I bis III.
 
 ## Zielarchitektur
 
@@ -71,18 +71,41 @@ Mit installiertem PlatformIO Core lässt sich das ESP-IDF-Projekt bauen; die ben
 pio run -e sticky
 ```
 
-Der GitHub-Actions-Workflow `Firmware` führt den Firmware-Build, die Host-Tests und den Simulator-Test ebenfalls bei Änderungen an `main`, bei Pull Requests und auf manuellen Start aus. Die erzeugten Firmware-, Bootloader- und Partitionstabellen-Binärdateien stehen beim erfolgreichen Build als Artefakt `sticky-firmware` bereit. Das aktuelle Gerüst gibt lediglich Startinformationen über die serielle Konsole aus.
+Der GitHub-Actions-Workflow `Firmware` baut und prüft das Projekt. Das Artefakt `sticky-firmware` enthält neben den drei Einzeldateien das vollständige Flash-Abbild `sticky-flash.bin`. Dieses wird auch im Simulator gestartet. Ein erfolgreicher Simulatorlauf bestätigt **nicht** die Funktion der echten Peripherie.
+
+### Hardwarediagnose flashen und testen
+
+**Achtung:** `sticky-flash.bin` ist ein vollständiges 32-MB-Abbild. Beim Flashen werden die bisherige Firmware und sämtliche Daten im internen Flash überschrieben, einschließlich NVS und anderer Partitionen. Vorher sichern, was erhalten bleiben soll. Es ist eine experimentelle Diagnose, kein spielbares Zork.
+
+Nach einem erfolgreichen Workflow das Artefakt `sticky-firmware` herunterladen und entpacken. Mit installiertem `esptool` und dem richtigen seriellen Port:
+
+```sh
+esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 460800 \
+  write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x0 sticky-flash.bin
+```
+
+Port bei Bedarf anpassen. Falls der Upload nicht startet, den Sticky entsprechend der Seeed-Anleitung in den Download-Modus versetzen. Eine einzelne `firmware.bin` ist **nicht** dieses vollständige Abbild.
+
+Nach Neustart sollte das Display `STICKY HARDWARE TEST`, den erkannten Displaycontroller, den Touch- und den MicroSD-Status anzeigen. Bildschirm berühren: Koordinaten und ein Kreis sollten nach einem vollständigen E-Ink-Refresh erscheinen. Eine FAT-formatierte MicroSD einlegen: `FAT MOUNT OK` bedeutet, dass das Dateisystem eingehängt und die Kapazität abgefragt wurde. `NO CARD` oder `MOUNT ERROR` zeigt einen Fehler beziehungsweise eine fehlende Karte. Zusätzliche Meldungen und die Kapazität erscheinen seriell mit 115200 Baud.
+
+Die Diagnose formatiert keine Karte und schreibt selbst keine Dateien; das FAT-Dateisystem wird allerdings nicht ausdrücklich schreibgeschützt eingehängt. Für den ersten Test daher eine gesicherte Testkarte verwenden. Display-Refresh kann mehrere Sekunden dauern; in dieser Zeit werden keine Berührungen ausgewertet. Fehler beim Displaystart erscheinen nur seriell.
+
+Zum lokalen Erzeugen desselben Abbilds nach dem Build:
+
+```sh
+python3 simulator/merge.py .pio/build/sticky .pio/build/sticky/sticky-flash.bin
+```
 
 ### ESP32-S3-Simulator
 
-Der Simulator startet die drei unveränderten Firmwaredateien in Espressifs QEMU-Variante und prüft die serielle Startausgabe. Voraussetzung ist Docker. Die Firmwaredateien müssen zuvor mit `pio run -e sticky` gebaut oder aus dem GitHub-Actions-Artefakt heruntergeladen werden.
+Der Simulator startet das vollständige Flash-Abbild in Espressifs QEMU-Variante und prüft die serielle Startausgabe. Voraussetzung ist Docker. Das Abbild muss zuvor wie oben erzeugt oder aus dem GitHub-Actions-Artefakt heruntergeladen werden.
 
 ```sh
 docker build -f simulator/Dockerfile -t sticky-zork-simulator .
-docker run --rm -v "$(pwd)/.pio/build/sticky:/firmware:ro" sticky-zork-simulator
+docker run --rm -v "$(pwd)/.pio/build/sticky:/firmware:ro" sticky-zork-simulator --flash /firmware/sticky-flash.bin
 ```
 
-Beim Download des Artefakts stattdessen das Verzeichnis mit `bootloader.bin`, `partitions.bin` und `firmware.bin` auf `/firmware` einbinden. Das erzeugte Flash-Abbild ist temporär; die Eingabedateien werden nicht verändert.
+Beim Download des Artefakts stattdessen das Verzeichnis mit `sticky-flash.bin` auf `/firmware` einbinden. QEMU erhält eine temporäre Kopie; die Eingabedatei wird nicht verändert. Ohne `--flash` erstellt der Simulator weiterhin temporär ein Abbild aus den drei Einzeldateien.
 
 QEMU emuliert hier den ESP32-S3 mit 8 MB PSRAM und einem 32-MB-SPI-Flashmodell. Das 32-MB-Modell wird durch einen kleinen Patch auf der festgelegten [Espressif-QEMU-Version](https://github.com/espressif/qemu/tree/esp-develop-9.2.2-20261109) aktiviert; der ungepatchte Emulator unterstützt für den ESP32-S3 nur bis zu 16 MB Flash. Die QEMU-Lizenz und der Patch liegen im Container unter `/usr/local/share/licenses/qemu/`. Der Simulator bildet weder das Sticky-E-Ink-Display noch Touch, MicroSD, Energieverbrauch oder andere Board-Peripherie nach und ersetzt keinen Hardwaretest.
 
@@ -139,7 +162,7 @@ Die MIT-Lizenz und das gemeinsame Repository-Dokument sollten nicht ungeprüft a
 Die Integration fremder Quelltexte ist nur nach Prüfung der jeweiligen Lizenz vorgesehen:
 
 - Sticky-Firmware-Beispiele: Lizenzangaben des jeweiligen Projekts übernehmen.
-- Die Boarddefinition stammt aus [reTerminal Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny/tree/084ad9c0218544e250f11d96a1de9061db9f1f0c); ihr MIT-Lizenztext steht in [`third_party/sticky-bunny-LICENSE`](third_party/sticky-bunny-LICENSE).
+- Die Boarddefinition, Display- und Touch-Treiber, Logging-Header sowie Canvas und Schrift stammen aus [reTerminal Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny/tree/084ad9c0218544e250f11d96a1de9061db9f1f0c); der MIT-Lizenztext steht in [`third_party/sticky-bunny-LICENSE`](third_party/sticky-bunny-LICENSE).
 - Bocfel: MIT-Lizenz und Copyright-Hinweis in Distributionspaketen erhalten.
 - Zork-Stories: Lizenz- und Markenstatus vor einer Veröffentlichung ausdrücklich klären.
 

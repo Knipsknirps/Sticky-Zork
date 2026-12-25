@@ -1,4 +1,6 @@
 idf_component_register(
-    SRCS "main.cpp"
-    REQUIRES adventure_ui
+    SRCS "main.cpp" "hardware_test.cpp" "graphics/canvas.cpp" "graphics/font.cpp"
+    INCLUDE_DIRS "." "graphics"
+    REQUIRES adventure_ui seeed_epaper gt911 esp_driver_gpio esp_driver_spi esp_driver_i2c
+             fatfs sdmmc esp_timer
 )

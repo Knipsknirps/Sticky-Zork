@@ -30,11 +30,15 @@ jobs:
             tests/adventure_ui_test.cpp \
             -o /tmp/sticky-zork-ui-tests
           /tmp/sticky-zork-ui-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src \
+            tests/diagnostic_geometry_test.cpp -o /tmp/sticky-zork-geometry-tests
+          /tmp/sticky-zork-geometry-tests
       - name: Check firmware images
         run: |
           test -f .pio/build/sticky/bootloader.bin
           test -f .pio/build/sticky/partitions.bin
           test -f .pio/build/sticky/firmware.bin
+          python3 simulator/merge.py .pio/build/sticky .pio/build/sticky/sticky-flash.bin
       - name: Upload firmware images
         uses: actions/upload-artifact@v6
         with:
@@ -43,6 +47,7 @@ jobs:
             .pio/build/sticky/bootloader.bin
             .pio/build/sticky/partitions.bin
             .pio/build/sticky/firmware.bin
+            .pio/build/sticky/sticky-flash.bin
           include-hidden-files: true
           if-no-files-found: error
 
@@ -62,4 +67,4 @@ jobs:
       - name: Build simulator
         run: docker build -f simulator/Dockerfile -t sticky-zork-simulator .
       - name: Boot the firmware
-        run: docker run --rm --network none -v "$PWD/firmware:/firmware:ro" sticky-zork-simulator
+        run: docker run --rm --network none -v "$PWD/firmware:/firmware:ro" sticky-zork-simulator --flash /firmware/sticky-flash.bin

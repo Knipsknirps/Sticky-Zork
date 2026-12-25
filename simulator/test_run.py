@@ -65,6 +65,23 @@ class SimulatorTests(unittest.TestCase):
         fake.chmod(0o755)
         self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
+    def test_existing_flash_image_is_booted_without_remerging(self):
+        destination = self.root / "flash.bin"
+        run.build_flash_image(self.root, destination)
+        fake = self.root / "qemu"
+        fake.write_text(
+            "#!/usr/bin/env python3\nimport time\n"
+            + "".join(f"print({line!r}, flush=True)\n" for line in run.EXPECTED)
+            + "time.sleep(10)\n"
+        )
+        fake.chmod(0o755)
+        command = [sys.executable, str(Path(run.__file__)), "--flash", str(destination),
+                   "--qemu", str(fake), "--timeout", "0.5"]
+        (self.root / "bootloader.bin").unlink()
+        self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        destination.write_bytes(b"short")
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

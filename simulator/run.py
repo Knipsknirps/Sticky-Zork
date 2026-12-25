@@ -3,6 +3,7 @@
 
 import argparse
 import math
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,11 +17,9 @@ REGIONS = (
 )
 EXPECTED = (
     "Loaded app from partition at offset 0x10000",
-    "Adventure UI model initialized with 2 transcript lines",
-    "Available story: Zork I (zork1.z3)",
-    "Available story: Zork II (zork2.z3)",
-    "Available story: Zork III (zork3.z3)",
-    "Returned from app_main()",
+    "Hardware diagnostic starting",
+    "QEMU detected: physical display, touch and SD are not simulated",
+    "Simulator smoke test ready",
 )
 FAILURES = (
     "assert failed:",
@@ -47,6 +46,7 @@ def build_flash_image(image_dir: Path, destination: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--images", type=Path, default=Path("/firmware"))
+    parser.add_argument("--flash", type=Path, help="boot an existing 32 MB merged image")
     parser.add_argument("--qemu", default="qemu-system-xtensa")
     parser.add_argument("--timeout", type=float, default=15)
     args = parser.parse_args()
@@ -56,7 +56,12 @@ def main() -> int:
     try:
         with tempfile.TemporaryDirectory(prefix="sticky-zork-") as directory:
             flash = Path(directory) / "flash.bin"
-            build_flash_image(args.images, flash)
+            if args.flash:
+                if args.flash.stat().st_size != FLASH_SIZE:
+                    raise ValueError("merged flash image must be exactly 32 MB")
+                shutil.copyfile(args.flash, flash)
+            else:
+                build_flash_image(args.images, flash)
             command = [
                 args.qemu,
                 "-nographic",

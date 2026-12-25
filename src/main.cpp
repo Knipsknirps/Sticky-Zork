@@ -1,27 +1,25 @@
-#include "adventure_ui.h"
-#include "story_catalog.h"
+#include "hardware_test.h"
 
 #include "esp_log.h"
-
-namespace {
-
-constexpr char kTag[] = "sticky_zork";
-
-}  // namespace
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "soc/soc.h"
 
 extern "C" void app_main()
 {
-    AdventureUiModel ui;
-    if (!ui.append_text("Sticky-Zork core ready.\nSelect a Zork story to begin.", 40)) {
-        ESP_LOGE(kTag, "Failed to initialize text transcript");
-        return;
+    constexpr char tag[] = "sticky_zork";
+    ESP_LOGI(tag, "Hardware diagnostic starting");
+
+    // Espressif QEMU exposes this signature in the emulated APB control block.
+    constexpr uintptr_t qemu_signature_register = DR_REG_APB_CTRL_BASE + 0x3f8;
+    if (REG_READ(qemu_signature_register) == 0x51454d55) {
+        ESP_LOGI(tag, "QEMU detected: physical display, touch and SD are not simulated");
+        ESP_LOGI(tag, "Simulator smoke test ready");
+    } else {
+        run_hardware_test();
     }
 
-    ESP_LOGI(kTag, "Adventure UI model initialized with %u transcript lines",
-             static_cast<unsigned>(ui.history_line_count()));
-    for (const StoryDescriptor &story : story_catalog()) {
-        ESP_LOGI(kTag, "Available story: %.*s (%.*s)",
-                 static_cast<int>(story.title.size()), story.title.data(),
-                 static_cast<int>(story.file_name.size()), story.file_name.data());
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }
