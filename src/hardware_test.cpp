@@ -271,7 +271,7 @@ void run_hardware_test()
                 touching = false;
             }
         }
-        if (++sd_poll >= 50) {
+        if (++sd_poll >= 167) {
             sd_poll = 0;
             const char *before = sd_status;
             check_sd();
@@ -283,6 +283,6 @@ void run_hardware_test()
                 ESP_LOGE(tag, "Display refresh failed: %s", esp_err_to_name(error));
             }
         }
-        vTaskDelay(pdMS_TO_TICKS(100));
+        vTaskDelay(pdMS_TO_TICKS(30));
     }
 }

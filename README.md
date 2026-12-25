@@ -86,9 +86,11 @@ esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 460800 \
 
 Port bei Bedarf anpassen. Falls der Upload nicht startet, den Sticky entsprechend der Seeed-Anleitung in den Download-Modus versetzen. Eine einzelne `firmware.bin` ist **nicht** dieses vollständige Abbild.
 
-Nach Neustart sollte das Display `STICKY HARDWARE TEST`, den erkannten Displaycontroller, den Touch- und den MicroSD-Status anzeigen. Bildschirm berühren: Koordinaten und ein Kreis sollten nach einem vollständigen E-Ink-Refresh erscheinen. Eine FAT-formatierte MicroSD einlegen: `FAT MOUNT OK` bedeutet, dass das Dateisystem eingehängt und die Kapazität abgefragt wurde. `NO CARD` oder `MOUNT ERROR` zeigt einen Fehler beziehungsweise eine fehlende Karte. Zusätzliche Meldungen und die Kapazität erscheinen seriell mit 115200 Baud.
+Nach Neustart sollte das Display `STICKY HARDWARE TEST`, den erkannten Displaycontroller, den Touch- und den MicroSD-Status anzeigen. `TOUCH: READY` bestätigt zunächst nur, dass der Controller auf I2C antwortet. Bildschirm berühren und nach dem Refresh prüfen, ob Koordinaten und ein Kreis erscheinen. Eine FAT-formatierte MicroSD einlegen: `FAT MOUNT OK` bedeutet, dass das Dateisystem eingehängt und die Kapazität abgefragt wurde. `NO CARD` oder `MOUNT ERROR` zeigt einen Fehler beziehungsweise eine fehlende Karte. Zusätzliche Meldungen und die Kapazität erscheinen seriell mit 115200 Baud.
 
 Die Diagnose formatiert keine Karte und schreibt selbst keine Dateien; das FAT-Dateisystem wird allerdings nicht ausdrücklich schreibgeschützt eingehängt. Für den ersten Test daher eine gesicherte Testkarte verwenden. Display-Refresh kann mehrere Sekunden dauern; in dieser Zeit werden keine Berührungen ausgewertet. Fehler beim Displaystart erscheinen nur seriell.
+
+Bei Verwendung eines installierten Launchers dessen Installationsverfahren und Partitionslayout beachten: Das Schreiben des vollständigen Flash-Abbilds an Adresse `0x0` per esptool überschreibt auch den Launcher. Ein E-Ink-Bild bleibt nach einem Reset sichtbar und belegt allein nicht, dass die Diagnose noch läuft.
 
 Zum lokalen Erzeugen desselben Abbilds nach dem Build:
 

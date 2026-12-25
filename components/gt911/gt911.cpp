@@ -18,8 +18,9 @@ constexpr uint32_t kI2CFreqHz = 100000;
 constexpr int kI2CTimeoutMs = 20;
 constexpr uint32_t kPostResetSettleMs = 30;
 constexpr uint32_t kResetHoldLowMs = 20;
-constexpr uint32_t kResetReleaseHighMs = 20;
-constexpr uint32_t kResetAddressSettleMs = 80;
+constexpr uint32_t kResetReleaseHighMs = 10;
+constexpr uint32_t kInterruptSyncMs = 50;
+constexpr uint32_t kResetAddressSettleMs = 10;
 constexpr uint32_t kResetRetryDelayMs = 20;
 constexpr int kResetRetryCount = 3;
 constexpr int kI2COperationRetryCount = 3;
@@ -476,17 +477,35 @@ bool GT911::resetForAddress(uint8_t address)
     gpio_hold_dis(static_cast<gpio_num_t>(rstPin_));
     gpio_hold_dis(static_cast<gpio_num_t>(intPin_));
 
-    gpio_set_direction(static_cast<gpio_num_t>(rstPin_), GPIO_MODE_OUTPUT);
-    gpio_set_direction(static_cast<gpio_num_t>(intPin_), GPIO_MODE_OUTPUT);
-
-    gpio_set_level(static_cast<gpio_num_t>(rstPin_), 0);
-    gpio_set_level(static_cast<gpio_num_t>(intPin_), int_level);
+    if(gpio_set_direction(static_cast<gpio_num_t>(rstPin_), GPIO_MODE_OUTPUT) != ESP_OK ||
+       gpio_set_direction(static_cast<gpio_num_t>(intPin_), GPIO_MODE_OUTPUT) != ESP_OK ||
+       gpio_set_level(static_cast<gpio_num_t>(rstPin_), 0) != ESP_OK ||
+       gpio_set_level(static_cast<gpio_num_t>(intPin_), int_level) != ESP_OK)
+    {
+        ESP_LOGE(kTag, "Failed to configure reset and INT pins");
+        return false;
+    }
     vTaskDelay(pdMS_TO_TICKS(kResetHoldLowMs));
 
-    gpio_set_level(static_cast<gpio_num_t>(rstPin_), 1);
+    if(gpio_set_level(static_cast<gpio_num_t>(rstPin_), 1) != ESP_OK)
+    {
+        ESP_LOGE(kTag, "Failed to release reset");
+        return false;
+    }
     vTaskDelay(pdMS_TO_TICKS(kResetReleaseHighMs));
 
-    gpio_set_direction(static_cast<gpio_num_t>(intPin_), GPIO_MODE_INPUT);
+    // The Sticky's GT911 requires an INT synchronization pulse after address selection.
+    if(gpio_set_level(static_cast<gpio_num_t>(intPin_), 0) != ESP_OK)
+    {
+        ESP_LOGE(kTag, "Failed to start INT synchronization");
+        return false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(kInterruptSyncMs));
+    if(gpio_set_direction(static_cast<gpio_num_t>(intPin_), GPIO_MODE_INPUT) != ESP_OK)
+    {
+        ESP_LOGE(kTag, "Failed to release INT");
+        return false;
+    }
     vTaskDelay(pdMS_TO_TICKS(kResetAddressSettleMs));
 
     return true;
