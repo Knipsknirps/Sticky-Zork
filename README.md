@@ -6,15 +6,9 @@ Der erste Schwerpunkt sind **Zork I, Zork II und Zork III**. Die Firmware soll e
 
 ## Projektstatus
 
-Diese README beschreibt Ziel und Umsetzungsvorbereitung des Projekts. Die erste konkrete Entwicklungsstufe wird ein Bocfel-Port-Prototyp sein. Noch nicht implementiert sind:
+Implementiert sind derzeit das PlatformIO-/ESP-IDF-Projektgerüst, ein host-testbares UI-Kernmodul mit begrenztem Textverlauf und Kommandoeingabe sowie die Metadaten für die drei Story-Dateien. Das Gerät zeigt noch keine E-Ink-Oberfläche; auch Interpreter und MicroSD-Zugriff fehlen noch.
 
-- ESP-IDF-Build und Hardwareinitialisierung
-- Z-Machine-Interpreter
-- Text-, Eingabe- und Scrolloberfläche
-- Story-Auswahl
-- MicroSD-Speicherung
-- Zork I
-- Zork II und Zork III
+Die erste konkrete Entwicklungsstufe ist ein Bocfel-Port-Prototyp. Anschließend folgen Display-/Touch-Anbindung, MicroSD, Save/Restore und die schrittweise Integration von Zork I bis III.
 
 ## Zielarchitektur
 
@@ -54,6 +48,28 @@ Diese README beschreibt Ziel und Umsetzungsvorbereitung des Projekts. Die erste 
 4. MicroSD-Storyladung und Save/Restore
 5. Zork I: Parser, Ausgabe, Save/Restore und lange Sitzung testen
 6. Zork II und Zork III mit derselben Interpreter- und Speicherbasis
+
+### Host-Test des UI-Kerns
+
+Mit einem C++17-Compiler lassen sich die UI-Kern- und Storykatalogtests ohne Sticky-Hardware ausführen:
+
+```sh
+c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+  -I components/adventure_ui/include \
+  components/adventure_ui/adventure_ui.cpp \
+  components/adventure_ui/story_catalog.cpp \
+  tests/adventure_ui_test.cpp \
+  -o /tmp/sticky-zork-ui-tests
+/tmp/sticky-zork-ui-tests
+```
+
+### Firmware bauen
+
+Mit installiertem PlatformIO Core lässt sich das ESP-IDF-Projekt bauen; die benötigte Sticky-Boarddefinition liegt im Repository:
+
+```sh
+pio run -e sticky
+```
 
 ## Geeignete bestehende Projekte
 
@@ -102,6 +118,7 @@ Die MIT-Lizenz und das gemeinsame Repository-Dokument sollten nicht ungeprüft a
 Die Integration fremder Quelltexte ist nur nach Prüfung der jeweiligen Lizenz vorgesehen:
 
 - Sticky-Firmware-Beispiele: Lizenzangaben des jeweiligen Projekts übernehmen.
+- Die Boarddefinition stammt aus [reTerminal Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny/tree/084ad9c0218544e250f11d96a1de9061db9f1f0c); ihr MIT-Lizenztext steht in [`third_party/sticky-bunny-LICENSE`](third_party/sticky-bunny-LICENSE).
 - Bocfel: MIT-Lizenz und Copyright-Hinweis in Distributionspaketen erhalten.
 - Zork-Stories: Lizenz- und Markenstatus vor einer Veröffentlichung ausdrücklich klären.
 
