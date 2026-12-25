@@ -107,7 +107,7 @@ docker run --rm -v "$(pwd)/.pio/build/sticky:/firmware:ro" sticky-zork-simulator
 
 Beim Download des Artefakts stattdessen das Verzeichnis mit `sticky-flash.bin` auf `/firmware` einbinden. QEMU erhält eine temporäre Kopie; die Eingabedatei wird nicht verändert. Ohne `--flash` erstellt der Simulator weiterhin temporär ein Abbild aus den drei Einzeldateien.
 
-QEMU emuliert hier den ESP32-S3 mit 8 MB PSRAM und einem 32-MB-SPI-Flashmodell. Das 32-MB-Modell wird durch einen kleinen Patch auf der festgelegten [Espressif-QEMU-Version](https://github.com/espressif/qemu/tree/esp-develop-9.2.2-20261109) aktiviert; der ungepatchte Emulator unterstützt für den ESP32-S3 nur bis zu 16 MB Flash. Die QEMU-Lizenz und der Patch liegen im Container unter `/usr/local/share/licenses/qemu/`. Der Simulator bildet weder das Sticky-E-Ink-Display noch Touch, MicroSD, Energieverbrauch oder andere Board-Peripherie nach und ersetzt keinen Hardwaretest.
+QEMU emuliert hier den ESP32-S3 und ein 32-MB-SPI-Flashmodell, aber nicht das verwendete Octal-PSRAM. Die Firmware toleriert das fehlende PSRAM beim Start im Simulator; auf dem Gerät benötigt die Anzeige den externen Speicher und meldet dessen Fehlen seriell. Das Flashmodell wird durch einen kleinen Patch auf der festgelegten [Espressif-QEMU-Version](https://github.com/espressif/qemu/tree/esp-develop-9.2.2-20261109) aktiviert; der ungepatchte Emulator unterstützt für den ESP32-S3 nur bis zu 16 MB Flash. Die QEMU-Lizenz und der Patch liegen im Container unter `/usr/local/share/licenses/qemu/`. Der Simulator bildet weder das Sticky-E-Ink-Display noch Touch, MicroSD, Energieverbrauch oder andere Board-Peripherie nach und ersetzt keinen Hardwaretest.
 
 Die Tests des Simulator-Wrappers laufen ohne Docker:
 

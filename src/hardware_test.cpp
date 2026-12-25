@@ -18,6 +18,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gt911.h"
+#include "panel_image.h"
 #include "sdmmc_cmd.h"
 
 namespace {
@@ -142,14 +143,7 @@ esp_err_t refresh_screen()
     canvas->draw_text(28, 405, "SD: FAT32, NO FORMATTING", 2);
     canvas->draw_text(28, 440, "SERIAL 115200 BAUD", 2);
 
-    std::memset(mono_buffer, 0, mono_size);
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            if (canvas->pixel_at(width - 1 - x, height - 1 - y) >= GrayLevel::LightGray) {
-                mono_buffer[y * (width / 8) + x / 8] |= 1U << (7 - x % 8);
-            }
-        }
-    }
+    make_panel_image(*canvas, mono_buffer);
     const seeed_epaper_area_t area = {0, 0, width, height};
     esp_err_t result = seeed_epaper_panel_refresh_area(
         panel, &area, mono_buffer, width / 8, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB,

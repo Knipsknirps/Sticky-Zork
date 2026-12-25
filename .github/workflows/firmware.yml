@@ -33,6 +33,10 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src \
             tests/diagnostic_geometry_test.cpp -o /tmp/sticky-zork-geometry-tests
           /tmp/sticky-zork-geometry-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src/graphics \
+            src/graphics/canvas.cpp src/graphics/font.cpp src/graphics/panel_image.cpp \
+            tests/panel_image_test.cpp -o /tmp/sticky-zork-panel-tests
+          /tmp/sticky-zork-panel-tests
       - name: Check firmware images
         run: |
           test -f .pio/build/sticky/bootloader.bin

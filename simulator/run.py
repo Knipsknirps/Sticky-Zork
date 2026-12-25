@@ -24,6 +24,7 @@ EXPECTED = (
 FAILURES = (
     "assert failed:",
     "Guru Meditation Error",
+    "abort() was called",
     "SHA-256 comparison failed",
     "Probe failed.",
 )
