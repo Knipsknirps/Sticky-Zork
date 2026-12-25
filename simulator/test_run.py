@@ -82,6 +82,25 @@ class SimulatorTests(unittest.TestCase):
         destination.write_bytes(b"short")
         self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
+    def test_interpreter_mode_requires_its_own_self_test(self):
+        fake = self.root / "qemu"
+        fake.write_text(
+            "#!/usr/bin/env python3\nimport time\n"
+            + "".join(f"print({line!r}, flush=True)\n" for line in run.EXPECTED)
+            + "time.sleep(10)\n"
+        )
+        fake.chmod(0o755)
+        command = [sys.executable, str(Path(run.__file__)), "--images", str(self.root),
+                   "--qemu", str(fake), "--timeout", "0.5", "--expect-bocfel"]
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        fake.write_text(
+            "#!/usr/bin/env python3\nimport time\n"
+            + "".join(f"print({line!r}, flush=True)\n"
+                      for line in (*run.EXPECTED, "Bocfel interpreter self-test passed"))
+            + "time.sleep(10)\n"
+        )
+        self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,9 +6,9 @@ Der erste Schwerpunkt sind **Zork I, Zork II und Zork III**. Die Firmware soll e
 
 ## Projektstatus
 
-Implementiert sind das PlatformIO-/ESP-IDF-Projektgerüst, ein host-testbares UI-Kernmodul und eine **Hardware-Diagnose** für Display, Touch und MicroSD. Die Diagnose ist noch nicht auf echter Hardware verifiziert. Ein Interpreter, die Spieloberfläche und Save/Restore fehlen weiterhin; Zork ist noch nicht spielbar.
+Implementiert sind das PlatformIO-/ESP-IDF-Projektgerüst, ein host-testbares UI-Kernmodul und eine **Hardware-Diagnose**. Display, Touch-Koordinaten und FAT-Mount wurden auf einem Sticky getestet. Ein separater, experimenteller Bocfel-Prototyp verwendet vorerst nur die serielle Konsole; die Spieloberfläche auf dem Display und die Touch-Tastatur fehlen noch.
 
-Nach dem Hardwaretest folgen ein Bocfel-Port-Prototyp, die Spieloberfläche, Save/Restore und die schrittweise Integration von Zork I bis III.
+Auf dem Host wurde Zork I mit Bocfel einschließlich Save/Restore getestet. Die ESP32-Portierung und ihre serielle Bedienung sind noch nicht auf Hardware verifiziert; der Prototyp ist keine fertige Spielfirmware.
 
 ## Zielarchitektur
 
@@ -71,7 +71,17 @@ Mit installiertem PlatformIO Core lässt sich das ESP-IDF-Projekt bauen; die ben
 pio run -e sticky
 ```
 
-Der GitHub-Actions-Workflow `Firmware` baut und prüft das Projekt. Das Artefakt `sticky-firmware` enthält neben den drei Einzeldateien das vollständige Flash-Abbild `sticky-flash.bin`. Dieses wird auch im Simulator gestartet. Ein erfolgreicher Simulatorlauf bestätigt **nicht** die Funktion der echten Peripherie.
+Der separate Interpreter-Prototyp wird mit `pio run -e sticky-serial` gebaut. Er verändert die Hardwarediagnose nicht.
+
+Der GitHub-Actions-Workflow `Firmware` baut und prüft beide Varianten. Das Artefakt `sticky-firmware` enthält das Diagnoseabbild `sticky-flash.bin`; `sticky-serial-prototype` enthält `sticky-serial-flash.bin` und die einzelne App `firmware.bin`. Beide vollständigen Abbilder werden auch im Simulator gestartet. Ein erfolgreicher Simulatorlauf bestätigt **nicht** die Funktion der echten Peripherie oder eine Spielsitzung.
+
+### Experimenteller Bocfel-Prototyp
+
+Eine eigene Zork-I-Datei als `games/zork1.z3` auf einer FAT-formatierten MicroSD bereitstellen; Storydateien sind nicht enthalten. Die serielle Variante starten und am USB-Serial/JTAG-Anschluss ein Terminal mit 115200 Baud und Zeilenende CR verwenden. Die Spielausgabe und Befehle laufen nur über das Terminal, nicht über Display und Touch. Das Display zeigt den Prototypstatus und den SD-Mount. Die Karte muss beim Start bereits eingelegt sein.
+
+Dies ist ein **ungetesteter Geräteprototyp**: Eingabe, Dateizugriff und längere Laufzeit auf dem Sticky müssen noch geprüft werden. Der generische Bocfel-Dateidialog erwartet bei Save/Restore einen vollständigen Pfad, zum Beispiel `/sdcard/zork1.sav`; vorhandene Dateien können dabei überschrieben werden. Nur eine gesicherte Testkarte verwenden. Die Touchdiagnose bleibt über das normale `sticky`-Abbild verfügbar.
+
+Für einen Hosttest kann `STICKY_ZORK_TEST_STORY` auf eine eigene `zork1.z3` zeigen. Der optionale Test führt dann eine kurze Interaktion sowie Save/Restore mit einer temporären Datei aus. Ohne diese Variable prüft der Test nur Interpreterstart und Fehlerbehandlung.
 
 ### Hardwarediagnose flashen und testen
 
@@ -165,7 +175,7 @@ Die Integration fremder Quelltexte ist nur nach Prüfung der jeweiligen Lizenz v
 
 - Sticky-Firmware-Beispiele: Lizenzangaben des jeweiligen Projekts übernehmen.
 - Die Boarddefinition, Display- und Touch-Treiber, Logging-Header sowie Canvas und Schrift stammen aus [reTerminal Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny/tree/084ad9c0218544e250f11d96a1de9061db9f1f0c); der MIT-Lizenztext steht in [`third_party/sticky-bunny-LICENSE`](third_party/sticky-bunny-LICENSE).
-- Bocfel: MIT-Lizenz und Copyright-Hinweis in Distributionspaketen erhalten.
+- Der Interpreter stammt aus [Bocfel](https://github.com/erkyrath/bocfel/tree/f3bab004d2c16be3f8000b82e4da9cb5f74d30dd), Commit `f3bab004d2c16be3f8000b82e4da9cb5f74d30dd`; die MIT-Lizenz liegt unter [`components/bocfel/LICENSE`](components/bocfel/LICENSE).
 - Zork-Stories: Lizenz- und Markenstatus vor einer Veröffentlichung ausdrücklich klären.
 
 Die Verwendung eines MIT-lizenzierten Projekts ersetzt keine Prüfung der Rechte an den eingesetzten Storydaten.

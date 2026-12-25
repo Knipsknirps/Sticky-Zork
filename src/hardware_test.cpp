@@ -9,6 +9,10 @@
 #include "driver/i2c_master.h"
 #include "driver/sdspi_host.h"
 #include "driver/spi_master.h"
+#ifdef STICKY_SERIAL_INTERPRETER
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#endif
 #include "epaper_panel.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
@@ -20,6 +24,10 @@
 #include "gt911.h"
 #include "panel_image.h"
 #include "sdmmc_cmd.h"
+
+#ifdef STICKY_SERIAL_INTERPRETER
+int bocfel_main(int argc, char **argv);
+#endif
 
 namespace {
 constexpr char tag[] = "sticky_test";
@@ -127,11 +135,19 @@ esp_err_t refresh_screen()
     }
     canvas->clear();
     canvas->draw_rect(4, 4, width - 8, height - 8);
+#ifdef STICKY_SERIAL_INTERPRETER
+    canvas->draw_text(28, 24, "ZORK SERIAL PROTOTYPE", 4);
+#else
     canvas->draw_text(28, 24, "STICKY HARDWARE TEST", 4);
+#endif
     char line[80];
     std::snprintf(line, sizeof(line), "DISPLAY: %s", panel_name);
     canvas->draw_text(28, 90, line, 3);
+#ifdef STICKY_SERIAL_INTERPRETER
+    std::snprintf(line, sizeof(line), "TOUCH: NOT USED IN SERIAL MODE");
+#else
     std::snprintf(line, sizeof(line), "TOUCH: %s", touch_ready ? "READY - TAP SCREEN" : "ERROR");
+#endif
     canvas->draw_text(28, 145, line, 3);
     std::snprintf(line, sizeof(line), "MICROSD: %s", sd_status);
     canvas->draw_text(28, 200, line, 3);
@@ -140,7 +156,11 @@ esp_err_t refresh_screen()
         canvas->draw_text(28, 255, line, 3);
         canvas->draw_circle(touch_x, touch_y, 16);
     }
+#ifdef STICKY_SERIAL_INTERPRETER
+    canvas->draw_text(28, 325, "SD: /GAMES/ZORK1.Z3", 3);
+#else
     canvas->draw_text(28, 405, "SD: FAT32, NO FORMATTING", 2);
+#endif
     canvas->draw_text(28, 440, "SERIAL 115200 BAUD", 2);
 
     make_panel_image(*canvas, mono_buffer);
@@ -218,6 +238,29 @@ void check_sd()
         ESP_LOGE(tag, "SD info failed: %s", esp_err_to_name(result));
     }
 }
+
+#ifdef STICKY_SERIAL_INTERPRETER
+esp_err_t init_serial_console()
+{
+    ESP_RETURN_ON_ERROR(usb_serial_jtag_vfs_register(), tag, "USB serial VFS");
+    usb_serial_jtag_driver_config_t config = {};
+    config.rx_buffer_size = 512;
+    config.tx_buffer_size = 1024;
+    ESP_RETURN_ON_ERROR(usb_serial_jtag_driver_install(&config), tag, "USB serial driver");
+    usb_serial_jtag_vfs_use_driver();
+    usb_serial_jtag_vfs_set_rx_line_endings(ESP_LINE_ENDINGS_CR);
+    if (!std::freopen("/dev/usbserjtag", "r", stdin)) {
+        ESP_LOGE(tag, "Cannot open USB serial input");
+        return ESP_FAIL;
+    }
+    if (!std::freopen("/dev/usbserjtag", "w", stdout)) {
+        ESP_LOGE(tag, "Cannot open USB serial output");
+        return ESP_FAIL;
+    }
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    return ESP_OK;
+}
+#endif
 }  // namespace
 
 void run_hardware_test()
@@ -247,6 +290,33 @@ void run_hardware_test()
     if (error != ESP_OK) {
         ESP_LOGE(tag, "Display refresh failed: %s", esp_err_to_name(error));
     }
+
+#ifdef STICKY_SERIAL_INTERPRETER
+    if (!card || std::strcmp(sd_status, "FAT MOUNT OK") != 0) {
+        ESP_LOGE(tag, "Zork cannot start: FAT card not mounted");
+        return;
+    }
+    constexpr char story_path[] = "/sdcard/games/zork1.z3";
+    FILE *story = std::fopen(story_path, "rb");
+    if (!story) {
+        ESP_LOGE(tag, "Cannot open story %s", story_path);
+        return;
+    }
+    std::fclose(story);
+    error = init_serial_console();
+    if (error != ESP_OK) {
+        ESP_LOGE(tag, "Serial console initialization failed: %s", esp_err_to_name(error));
+        return;
+    }
+    ESP_LOGI(tag, "Starting Bocfel with %s on serial console", story_path);
+    char program[] = "bocfel";
+    char no_config[] = "-C";
+    char path[] = "/sdcard/games/zork1.z3";
+    char *arguments[] = {program, no_config, path, nullptr};
+    int result = bocfel_main(3, arguments);
+    ESP_LOGI(tag, "Bocfel exited with status %d", result);
+    return;
+#endif
 
     bool touching = false;
     unsigned sd_poll = 0;

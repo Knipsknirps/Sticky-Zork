@@ -48,6 +48,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--images", type=Path, default=Path("/firmware"))
     parser.add_argument("--flash", type=Path, help="boot an existing 32 MB merged image")
+    parser.add_argument("--expect-bocfel", action="store_true",
+                        help="also require the serial interpreter self-test")
     parser.add_argument("--qemu", default="qemu-system-xtensa")
     parser.add_argument("--timeout", type=float, default=15)
     args = parser.parse_args()
@@ -97,7 +99,8 @@ def main() -> int:
 
     log = output.decode("utf-8", errors="replace")
     print(log, end="" if log.endswith("\n") else "\n")
-    missing = [line for line in EXPECTED if line not in log]
+    expected = (*EXPECTED, "Bocfel interpreter self-test passed") if args.expect_bocfel else EXPECTED
+    missing = [line for line in expected if line not in log]
     failures = [line for line in FAILURES if line in log]
     if missing or failures or not timed_out:
         if missing:
