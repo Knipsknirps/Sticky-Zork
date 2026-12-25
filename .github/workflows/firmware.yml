@@ -13,8 +13,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install PlatformIO
@@ -30,3 +30,18 @@ jobs:
             tests/adventure_ui_test.cpp \
             -o /tmp/sticky-zork-ui-tests
           /tmp/sticky-zork-ui-tests
+      - name: Check firmware images
+        run: |
+          test -f .pio/build/sticky/bootloader.bin
+          test -f .pio/build/sticky/partitions.bin
+          test -f .pio/build/sticky/firmware.bin
+      - name: Upload firmware images
+        uses: actions/upload-artifact@v6
+        with:
+          name: sticky-firmware
+          path: |
+            .pio/build/sticky/bootloader.bin
+            .pio/build/sticky/partitions.bin
+            .pio/build/sticky/firmware.bin
+          include-hidden-files: true
+          if-no-files-found: error
