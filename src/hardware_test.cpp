@@ -10,8 +10,8 @@
 #include "driver/sdspi_host.h"
 #include "driver/spi_master.h"
 #ifdef STICKY_SERIAL_INTERPRETER
-#include "driver/usb_serial_jtag.h"
-#include "driver/usb_serial_jtag_vfs.h"
+#include "driver/uart.h"
+#include "driver/uart_vfs.h"
 #endif
 #include "epaper_panel.h"
 #include "esp_check.h"
@@ -242,22 +242,16 @@ void check_sd()
 #ifdef STICKY_SERIAL_INTERPRETER
 esp_err_t init_serial_console()
 {
-    ESP_RETURN_ON_ERROR(usb_serial_jtag_vfs_register(), tag, "USB serial VFS");
-    usb_serial_jtag_driver_config_t config = {};
-    config.rx_buffer_size = 512;
-    config.tx_buffer_size = 1024;
-    ESP_RETURN_ON_ERROR(usb_serial_jtag_driver_install(&config), tag, "USB serial driver");
-    usb_serial_jtag_vfs_use_driver();
-    usb_serial_jtag_vfs_set_rx_line_endings(ESP_LINE_ENDINGS_CR);
-    if (!std::freopen("/dev/usbserjtag", "r", stdin)) {
-        ESP_LOGE(tag, "Cannot open USB serial input");
+    constexpr uart_port_t port = UART_NUM_0;
+    if (!uart_is_driver_installed(port)) {
+        ESP_RETURN_ON_ERROR(uart_driver_install(port, 512, 1024, 0, nullptr, 0),
+                            tag, "UART driver");
+    }
+    uart_vfs_dev_use_driver(port);
+    if (uart_vfs_dev_port_set_rx_line_endings(port, ESP_LINE_ENDINGS_CR) != 0) {
+        ESP_LOGE(tag, "Failed to configure UART line endings");
         return ESP_FAIL;
     }
-    if (!std::freopen("/dev/usbserjtag", "w", stdout)) {
-        ESP_LOGE(tag, "Cannot open USB serial output");
-        return ESP_FAIL;
-    }
-    std::setvbuf(stdout, nullptr, _IONBF, 0);
     return ESP_OK;
 }
 #endif
@@ -303,6 +297,7 @@ void run_hardware_test()
         return;
     }
     std::fclose(story);
+    ESP_LOGI(tag, "Story found; enabling UART0 console");
     error = init_serial_console();
     if (error != ESP_OK) {
         ESP_LOGE(tag, "Serial console initialization failed: %s", esp_err_to_name(error));
