@@ -68,13 +68,18 @@ the choice is saved in NVS for that Bluetooth address. Some devices rotate
 their Bluetooth address, in which case the selection may be requested again.
 Other national layouts are not supported. The UI updates
 connection and pairing status; bonds are stored in NVS for reconnects. This
-uses Draftling's MIT-licensed BLE keyboard host component, adapted from
+prototype continues scanning in 30-second rounds after a keyboard disconnects
+or is not found; it does not automatically turn Bluetooth off, which consumes
+power while it scans.
+
+The keyboard host is adapted from Draftling's MIT-licensed BLE component at
 [clackups/draftling at `99309e2`](https://github.com/clackups/draftling/tree/99309e2bfa803a99d58c453ea345e3c250abc59f/firmware/components/ble_keyboard).
 Draftling's complete firmware requires ESP-IDF 6.1; Sticky-Zork remains on its
 device-tested ESP-IDF 5.4.1 and uses its bundled `esp_hid` host. The initial BLE
 prototype has connected to an RK98RGB keyboard on the Sticky, including Caps
-Lock and keypad entry. Layout detection, selection, and German character input
-still require hardware validation.
+Lock, keypad entry, manual layout selection and German character input. The
+RK98RGB reports country code 0; automatic layout selection from a supported
+country code has not been tested on hardware.
 
 The input font is a subset of Montserrat, distributed under the SIL Open Font
 License in `third_party/Montserrat-OFL.txt`.
