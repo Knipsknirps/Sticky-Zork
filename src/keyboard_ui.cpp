@@ -48,6 +48,7 @@ void hide_duplicate_confirm(lv_event_t *event)
     const uint32_t count = keyboard_button_count(keyboard);
     if (count > 0) {
         lv_buttonmatrix_set_button_ctrl(keyboard, count - 1, LV_BUTTONMATRIX_CTRL_HIDDEN);
+        lv_buttonmatrix_set_button_width(keyboard, count - 1, 1);
     }
 }
 }
@@ -93,6 +94,7 @@ KeyboardUi *create_keyboard_ui()
     if (button_count > 0) {
         lv_buttonmatrix_set_button_ctrl(
             ui.keyboard, button_count - 1, LV_BUTTONMATRIX_CTRL_HIDDEN);
+        lv_buttonmatrix_set_button_width(ui.keyboard, button_count - 1, 1);
     }
 
     ui.toggle = lv_button_create(screen);
