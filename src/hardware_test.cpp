@@ -222,7 +222,7 @@ esp_err_t init_touch()
     return ESP_OK;
 }
 
-void check_sd()
+bool check_sd()
 {
     if (gpio_get_level(sd_detect) != 0) {
         if (card) {
@@ -233,10 +233,10 @@ void check_sd()
             card = nullptr;
         }
         sd_status = "NO CARD";
-        return;
+        return true;
     }
     if (card) {
-        return;
+        return true;
     }
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = SPI2_HOST;
@@ -248,18 +248,18 @@ void check_sd()
     config.max_files = 4;
     esp_err_t result = esp_vfs_fat_sdspi_mount(mount_path, &host, &slot, &config, &card);
 #ifdef STICKY_TOUCH_GAME
-    if (!check_game_heap("after SD mount attempt")) return;
+    if (!check_game_heap("after SD mount attempt")) return false;
 #endif
     if (result != ESP_OK) {
         card = nullptr;
         sd_status = "MOUNT ERROR";
         ESP_LOGE(tag, "SD mount failed: %s", esp_err_to_name(result));
-        return;
+        return true;
     }
     uint64_t total = 0, free = 0;
     result = esp_vfs_fat_info(mount_path, &total, &free);
 #ifdef STICKY_TOUCH_GAME
-    if (!check_game_heap("after SD capacity query")) return;
+    if (!check_game_heap("after SD capacity query")) return false;
 #endif
     if (result == ESP_OK) {
         sd_status = "FAT MOUNT OK";
@@ -270,6 +270,7 @@ void check_sd()
         sd_status = "INFO ERROR";
         ESP_LOGE(tag, "SD info failed: %s", esp_err_to_name(result));
     }
+    return true;
 }
 
 #ifdef STICKY_SERIAL_INTERPRETER
@@ -332,7 +333,7 @@ void run_hardware_test()
 #ifdef STICKY_TOUCH_GAME
     if (!touch_ready) return;
     if (!check_game_heap("before SD mount")) return;
-    check_sd();
+    if (!check_sd()) return;
     if (!check_game_heap("after SD initialization")) return;
     error = run_touch_game(panel, touch, card && std::strcmp(sd_status, "FAT MOUNT OK") == 0);
     ESP_LOGE(tag, "Touch game stopped: %s", esp_err_to_name(error));
