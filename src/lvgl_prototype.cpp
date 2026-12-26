@@ -29,6 +29,7 @@ constexpr int width = 800;
 constexpr int height = 480;
 constexpr size_t mono_size = width * height / 8;
 constexpr size_t render_size = width * height * sizeof(uint16_t);
+constexpr int64_t layout_detection_timeout_us = 35 * 1000 * 1000;
 
 seeed_epaper_panel_handle_t display_panel;
 GT911 *touch_controller;
@@ -46,6 +47,7 @@ BleLayout ble_layout = BleLayout::Unknown;
 bool ble_layout_saved;
 bool ble_connected;
 uint8_t ble_address[6];
+int64_t ble_layout_detection_started;
 
 enum class BleUiEventType : uint8_t { Key, Status, Connection, Passkey, Country };
 struct BleUiEvent {
@@ -112,6 +114,7 @@ void set_layout(BleLayout layout, const char *label)
     ble_layout = layout;
     ble_key_state.german = layout == BleLayout::German;
     ble_key_state.dead_key = 0;
+    ble_layout_detection_started = 0;
     lv_label_set_text(keyboard_ui->layout_status, label);
 }
 
@@ -156,6 +159,7 @@ void layout_connection(const BleUiEvent &event)
     lv_obj_remove_flag(keyboard_ui->layout_de, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(keyboard_ui->layout_us, LV_OBJ_FLAG_HIDDEN);
     set_layout(BleLayout::Unknown, "Detecting...");
+    ble_layout_detection_started = esp_timer_get_time();
     char key[13];
     layout_key(key, ble_address);
     nvs_handle_t handle;
@@ -256,6 +260,7 @@ void process_ble_events()
         case BleUiEventType::Country:
             if (ble_connected && !ble_layout_saved &&
                 std::memcmp(event.address, ble_address, sizeof(ble_address)) == 0) {
+                ble_layout_detection_started = 0;
                 const BleLayout detected = ble_layout_from_country(event.country);
                 if (detected == BleLayout::Unknown) {
                     if (event.country == 0) {
@@ -280,6 +285,12 @@ void process_ble_events()
             }
             break;
         }
+    }
+    if (ble_connected && ble_layout == BleLayout::Unknown &&
+        ble_layout_detection_started &&
+        esp_timer_get_time() - ble_layout_detection_started > layout_detection_timeout_us) {
+        ESP_LOGW(tag, "Keyboard layout detection timed out; choose a layout");
+        set_layout(BleLayout::Unknown, "Choose layout");
     }
 }
 
