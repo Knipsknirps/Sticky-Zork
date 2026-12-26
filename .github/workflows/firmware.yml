@@ -37,6 +37,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: 75ff06f0f65d34328e445cc36aae87f665736b43
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -53,6 +55,7 @@ jobs:
           ! grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC=y$' sdkconfig.sticky-game
           grep -q '^CONFIG_BT_ENABLED=y$' sdkconfig.sticky-game
           grep -q '^CONFIG_BT_BLUEDROID_ENABLED=y$' sdkconfig.sticky-game
+          "$HOME/.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-addr2line" -pfiaC -e .pio/build/sticky-game/firmware.elf 0x4038acc0 0x40389a9e 0x403785ac 0x40378884 0x4038b11d 0x4204b3ce 0x4204b464 0x4204955b 0x42049911 0x42049802 0x4204c650 0x4204e1cb 0x4203f711 0x420042de 0x420032bf 0x42002b81 0x4214430b 0x403841c9
           python3 -c 'from pathlib import Path; b=Path(".pio/build/sticky-game/firmware.bin").read_bytes(); assert b[0] == 0xe9 and int.from_bytes(b[12:14], "little") == 9 and int.from_bytes(b[28:32], "little") >= 256 and b[32:36] == bytes.fromhex("3254cdab") and b[80:112].split(bytes([0]))[0] == b"sticky_profile_v1" and len(b) <= 0x800000'
           cp components/bocfel/LICENSE .pio/build/sticky-game/BOCFEL-LICENSE
           cp third_party/draftling-LICENSE .pio/build/sticky-game/DRAFTLING-LICENSE
@@ -72,6 +75,7 @@ jobs:
           name: sticky-touch-game-prototype
           path: |
             .pio/build/sticky-game/firmware.bin
+            .pio/build/sticky-game/firmware.elf
             .pio/build/sticky-game/BOCFEL-LICENSE
             .pio/build/sticky-game/DRAFTLING-LICENSE
             .pio/build/sticky-game/LVGL-LICENSE
