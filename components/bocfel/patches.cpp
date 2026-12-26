@@ -19,6 +19,11 @@
 #include "util.h"
 #include "zterp.h"
 
+#if defined(STICKY_TOUCH_GAME) && defined(ESP_PLATFORM)
+extern "C" void sticky_early_heap_check(const char *stage);
+static const bool heap_before_base_patches = (sticky_early_heap_check("before base patches"), true);
+#endif
+
 #ifdef ZTERP_GLK
 extern "C" {
 #include <glk.h>
@@ -534,6 +539,9 @@ static std::vector<Patch> base_patches = {
 };
 
 // These patches help with the V6 hacks.
+#if defined(STICKY_TOUCH_GAME) && defined(ESP_PLATFORM)
+static const bool heap_after_base_patches = (sticky_early_heap_check("after base patches"), true);
+#endif
 static std::vector<Patch> v6_patches = {
     // There are two V6 hack patches for Arthur:
     //
@@ -1000,6 +1008,9 @@ static bool apply_patch(const Replacement &r)
     return false;
 }
 
+#if defined(STICKY_TOUCH_GAME) && defined(ESP_PLATFORM)
+static const bool heap_after_v6_patches = (sticky_early_heap_check("after v6 patches"), true);
+#endif
 static void apply_patches(const std::vector<Patch> &patches)
 {
     for (const auto &patch : patches) {
