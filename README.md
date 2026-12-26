@@ -179,6 +179,8 @@ Launcher installation instructions and back up the device first. With a backed-u
 check picker, touch keyboard, page buttons, story commands, all three save
 slots, restore after a restart, cancel, full card and removed-card handling.
 Watch the serial log at 115200 baud for allocation, stack and SPI errors.
+It reports UI stack headroom and free memory once per minute and interpreter
+stack headroom when the interpreter exits.
 Display ghosting, refresh responsiveness, button behavior, actual Zork and long
 sessions are not established by the host tests.
 

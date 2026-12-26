@@ -327,6 +327,7 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
     unsigned up = 0, down = 0;
     bool removed_reported = false;
+    TickType_t last_report = xTaskGetTickCount();
     while (true) {
         process_events();
         poll_button(button_up, up, true);
@@ -338,6 +339,15 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
             removed_reported = true;
         }
         lv_timer_handler();
+        const TickType_t now = xTaskGetTickCount();
+        if (now - last_report >= pdMS_TO_TICKS(60000)) {
+            last_report = now;
+            ESP_LOGI(tag, "UI stack free %u, internal free %u, largest internal %u, PSRAM free %u",
+                     static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                     static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+        }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
 }
