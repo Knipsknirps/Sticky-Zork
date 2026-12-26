@@ -190,6 +190,10 @@ slots, restore after a restart, cancel, full card and removed-card handling.
 Watch the serial log at 115200 baud for allocation, stack and SPI errors.
 It reports UI stack headroom and free memory once per minute and interpreter
 stack headroom when the interpreter exits.
+This diagnostic build enables light heap poisoning and logs startup heap
+integrity checkpoints. The symbol-bearing `firmware.elf` is included with the
+app image to decode any panic. A previous hardware build crashed while creating
+the LVGL display; the underlying corruption is still under investigation.
 Display ghosting, refresh responsiveness, button behavior, actual Zork and long
 sessions are not established by the host tests.
 

@@ -73,6 +73,14 @@ bool touch_error_reported;
 bool ble_ready;
 BleKeyState ble_key_state;
 
+bool check_heap(const char *stage)
+{
+    ESP_LOGI(tag, "Heap check: %s", stage);
+    if (heap_caps_check_integrity_all(true)) return true;
+    ESP_LOGE(tag, "Heap corruption detected at %s; game startup stopped", stage);
+    return false;
+}
+
 void post(EventType type, const char *text = "")
 {
     Event event = {};
@@ -413,7 +421,9 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
 {
     panel = display_panel;
     touch = &touch_controller;
+    if (!check_heap("before story scan")) return ESP_FAIL;
     stories = card_ready ? scan_stories(game_dir) : StoryScan{{}, "No FAT card. Insert card and restart."};
+    if (!check_heap("after story scan")) return ESP_FAIL;
     render_buffer = static_cast<uint16_t *>(heap_caps_malloc(render_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     pending_image = static_cast<uint8_t *>(heap_caps_malloc(mono_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     refresh_image = static_cast<uint8_t *>(heap_caps_malloc(mono_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -424,6 +434,7 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
         ESP_LOGE(tag, "Insufficient memory for display or queues");
         return ESP_ERR_NO_MEM;
     }
+    if (!check_heap("after frame buffers and queues")) return ESP_FAIL;
     gpio_config_t keys = {};
     keys.pin_bit_mask = (1ULL << button_up) | (1ULL << button_down);
     keys.mode = GPIO_MODE_INPUT;
@@ -431,10 +442,14 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
     if (gpio_config(&keys) != ESP_OK) ESP_LOGE(tag, "Page button setup failed");
     if (xTaskCreate(refresh_worker, "epaper_refresh", 6144, nullptr, 4, &refresh_task) != pdPASS)
         return ESP_ERR_NO_MEM;
+    if (!check_heap("after refresh task")) return ESP_FAIL;
     lv_init();
+    if (!check_heap("after lv_init")) return ESP_FAIL;
     lv_tick_set_cb(tick_ms);
+    ESP_LOGI(tag, "Creating LVGL display");
     lv_display_t *display = lv_display_create(width, height);
     if (!display) return ESP_ERR_NO_MEM;
+    if (!check_heap("after LVGL display creation")) return ESP_FAIL;
     lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(display, render_buffer, nullptr, render_size, LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(display, flush_display);
@@ -442,7 +457,9 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
     if (!input) return ESP_ERR_NO_MEM;
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(input, read_touch);
+    if (!check_heap("after LVGL input creation")) return ESP_FAIL;
     init_ble_keyboard();
+    if (!check_heap("after BLE idle initialization")) return ESP_FAIL;
     try {
         ui = game_ui_create(stories,
                             {start_story, submit_command, submit_slot, request_ble_scan}, nullptr);
@@ -450,6 +467,7 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
         ESP_LOGE(tag, "Insufficient memory for the game UI");
         return ESP_ERR_NO_MEM;
     }
+    if (!check_heap("after game UI creation")) return ESP_FAIL;
     ESP_LOGI(tag, "UI ready; internal free %u, PSRAM free %u",
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
