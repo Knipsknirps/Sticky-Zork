@@ -5,7 +5,7 @@ if(SDKCONFIG MATCHES "sdkconfig\\.sticky-lvgl$")
 endif()
 
 idf_component_register(
-    SRCS "main.cpp" "hardware_test.cpp" "lvgl_prototype.cpp"
+    SRCS "main.cpp" "hardware_test.cpp" "lvgl_prototype.cpp" "keyboard_ui.cpp"
          "graphics/canvas.cpp" "graphics/font.cpp" "graphics/panel_image.cpp"
     INCLUDE_DIRS "." "graphics"
     REQUIRES ${sticky_requirements}

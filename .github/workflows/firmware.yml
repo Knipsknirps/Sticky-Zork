@@ -10,6 +10,17 @@ permissions:
   contents: read
 
 jobs:
+  lvgl-simulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build native LVGL simulator
+        run: |
+          cmake -S simulator/lvgl -B simulator/lvgl/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build simulator/lvgl/build -j 2
+      - name: Exercise rendering and pointer input
+        run: python3 -m unittest discover -s simulator/lvgl -p 'test_*.py'
+
   mockups:
     runs-on: ubuntu-latest
     steps:

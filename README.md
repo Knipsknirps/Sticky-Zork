@@ -59,6 +59,39 @@ The `sticky-lvgl-prototype` workflow artifact contains only `firmware.bin` for a
 Launcher app slot. It is not a full flash image and must not be written at
 `0x0`. The serial prototype and diagnostic remain separate builds.
 
+### Interactive LVGL simulator
+
+The native simulator runs the **same LVGL keyboard screen code** as the hardware
+prototype. It opens an 800 × 480 black-and-white window; use the mouse or a host
+touchscreen to operate it. This is a keyboard experiment, not the game.
+It does not emulate ESP32, GT911, E-Ink refresh timing, ghosting or other device
+hardware. Hardware validation is still required.
+
+On macOS or Linux, install Git, CMake 3.20 or newer, a C/C++ compiler and
+Python 3 with Tkinter. Then run:
+
+```sh
+cmake -S simulator/lvgl -B simulator/lvgl/build -DCMAKE_BUILD_TYPE=Release
+cmake --build simulator/lvgl/build -j 2
+python3 -m unittest discover -s simulator/lvgl -p 'test_*.py'
+python3 simulator/lvgl/run.py
+```
+
+The first CMake configure downloads the same pinned LVGL revision used by the
+firmware. A graphical desktop is required to open the window, but not to run
+the pointer and rendering tests. The simulator thresholds RGB565 pixels to
+black and white using the device conversion threshold; it does not simulate
+physical panel orientation or refresh behavior.
+
+The user's other repositories were also reviewed for simulator approaches.
+CrossPlay Backgammon has an SDL desktop simulator and a browser/WASM port built
+around its own firmware and HAL. Its original code is MIT-licensed, while
+third-party components have their own terms and the combined firmware is
+GPLv3. Sticky-Backgammon has GPL-3.0 host tests with simulated touch and a
+framebuffer, but no interactive graphical simulator was found there.
+Sticky-Launcher has host policy tests, not a graphical device simulator.
+No code from these repositories was copied into this simulator.
+
 The [Sticky Playground registry](https://github.com/Seeed-Projects/reterminal-sticky-playground-registry)
 lists tested community projects. [Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny)
 (MIT) includes a touch keyboard for naming a pet and shares this project's

@@ -12,6 +12,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "gt911.h"
+#include "keyboard_ui.h"
 #include "lvgl.h"
 #include "rgb565_mono.h"
 
@@ -29,8 +30,6 @@ uint8_t *pending_image;
 uint8_t *refresh_image;
 SemaphoreHandle_t image_lock;
 TaskHandle_t refresh_task;
-lv_obj_t *keyboard;
-lv_obj_t *toggle_label;
 bool touch_error_reported;
 
 uint32_t tick_ms()
@@ -71,11 +70,16 @@ void read_touch(lv_indev_t *, lv_indev_data_t *data)
 void refresh_worker(void *)
 {
     unsigned updates = 0;
+    bool have_frame = false;
     const seeed_epaper_area_t area = {0, 0, width, height};
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         vTaskDelay(pdMS_TO_TICKS(150));
         xSemaphoreTake(image_lock, portMAX_DELAY);
+        if (have_frame && std::memcmp(refresh_image, pending_image, mono_size) == 0) {
+            xSemaphoreGive(image_lock);
+            continue;
+        }
         std::memcpy(refresh_image, pending_image, mono_size);
         xSemaphoreGive(image_lock);
         const auto mode = updates % 12 == 0 ? SEEED_EPAPER_REFRESH_FULL
@@ -87,63 +91,18 @@ void refresh_worker(void *)
             error = seeed_epaper_panel_standby(display_panel);
         }
         if (error == ESP_OK) {
+            have_frame = true;
             ++updates;
             ESP_LOGI(tag, "Refresh %u: %s", updates,
                      mode == SEEED_EPAPER_REFRESH_FULL ? "full" : "partial");
         } else {
+            have_frame = false;
             updates = 0;
             ESP_LOGE(tag, "Display refresh failed: %s", esp_err_to_name(error));
         }
     }
 }
 
-void toggle_keyboard(lv_event_t *)
-{
-    if (lv_obj_has_flag(keyboard, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_remove_flag(keyboard, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(toggle_label, "HIDE");
-    } else {
-        lv_obj_add_flag(keyboard, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(toggle_label, "KEYBOARD");
-    }
-}
-
-void create_ui()
-{
-    lv_obj_t *screen = lv_screen_active();
-    lv_obj_set_style_bg_color(screen, lv_color_white(), 0);
-    lv_obj_set_style_text_color(screen, lv_color_black(), 0);
-
-    lv_obj_t *title = lv_label_create(screen);
-    lv_label_set_text(title, "STICKY KEYBOARD TEST");
-    lv_obj_set_pos(title, 20, 12);
-
-    lv_obj_t *intro = lv_label_create(screen);
-    lv_label_set_text(intro, "Touch the text to move the cursor.");
-    lv_obj_set_pos(intro, 20, 46);
-
-    lv_obj_t *input = lv_textarea_create(screen);
-    lv_obj_set_pos(input, 15, 80);
-    lv_obj_set_size(input, 590, 52);
-    lv_textarea_set_one_line(input, true);
-    lv_textarea_set_max_length(input, 78);
-    lv_textarea_set_text(input, "open chest");
-    lv_textarea_set_cursor_click_pos(input, true);
-    lv_obj_set_style_anim_duration(input, 0, LV_PART_CURSOR);
-
-    keyboard = lv_keyboard_create(screen);
-    lv_obj_set_pos(keyboard, 10, 170);
-    lv_obj_set_size(keyboard, 600, 290);
-    lv_keyboard_set_textarea(keyboard, input);
-
-    lv_obj_t *toggle = lv_button_create(screen);
-    lv_obj_set_pos(toggle, 630, 400);
-    lv_obj_set_size(toggle, 150, 55);
-    lv_obj_add_event_cb(toggle, toggle_keyboard, LV_EVENT_CLICKED, nullptr);
-    toggle_label = lv_label_create(toggle);
-    lv_label_set_text(toggle_label, "HIDE");
-    lv_obj_center(toggle_label);
-}
 } // namespace
 
 esp_err_t run_lvgl_prototype(seeed_epaper_panel_handle_t panel, GT911 &touch)
@@ -185,7 +144,7 @@ esp_err_t run_lvgl_prototype(seeed_epaper_panel_handle_t panel, GT911 &touch)
     }
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(input, read_touch);
-    create_ui();
+    create_keyboard_ui();
     ESP_LOGI(tag, "LVGL keyboard test ready");
     while (true) {
         lv_timer_handler();
