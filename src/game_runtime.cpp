@@ -2,11 +2,14 @@
 
 #include "game_runtime.h"
 
+#include "ble_keymap.h"
+#include "ble_keyboard.h"
 #include "diagnostic_geometry.h"
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -39,9 +42,18 @@ constexpr char game_dir[] = "/sdcard/games";
 
 enum class EventType : uint8_t { Output, Input, Save, Restore, Finished };
 struct Event { EventType type; char text[192]; };
+enum class BleEventType : uint8_t { Key, Status, Connection, Passkey };
+struct BleEvent {
+    BleEventType type;
+    kb_event_t key;
+    bool connected;
+    uint32_t passkey;
+    char text[96];
+};
 struct Reply { unsigned choice; char text[80]; };
 QueueHandle_t events;
 QueueHandle_t replies;
+QueueHandle_t ble_events;
 SemaphoreHandle_t image_lock;
 TaskHandle_t refresh_task;
 seeed_epaper_panel_handle_t panel;
@@ -58,6 +70,8 @@ char input_buffer[80];
 std::size_t input_length, input_position;
 std::atomic<bool> card_lost{false};
 bool touch_error_reported;
+bool ble_ready;
+BleKeyState ble_key_state;
 
 void post(EventType type, const char *text = "")
 {
@@ -113,6 +127,118 @@ bool submit_slot(void *, unsigned choice)
     Reply reply = {};
     reply.choice = choice;
     return xQueueSend(replies, &reply, 0) == pdTRUE;
+}
+
+bool request_ble_scan(void *)
+{
+    if (!ble_ready) return false;
+    ble_keyboard_enable();
+    return true;
+}
+
+void on_ble_key(const kb_event_t *key)
+{
+    BleEvent event = {};
+    event.type = BleEventType::Key;
+    event.key = *key;
+    if (xQueueSend(ble_events, &event, 0) != pdTRUE) {
+        ESP_LOGW(tag, "Bluetooth key event queue full; key dropped");
+    }
+}
+
+void on_ble_status(const char *status)
+{
+    BleEvent event = {};
+    event.type = BleEventType::Status;
+    std::snprintf(event.text, sizeof(event.text), "%s", status);
+    if (xQueueSend(ble_events, &event, 0) != pdTRUE) {
+        ESP_LOGW(tag, "Bluetooth status event queue full");
+    }
+}
+
+void on_ble_connection(bool connected)
+{
+    BleEvent event = {};
+    event.type = BleEventType::Connection;
+    event.connected = connected;
+    if (xQueueSend(ble_events, &event, 0) != pdTRUE) {
+        ESP_LOGW(tag, "Bluetooth connection event queue full");
+    }
+}
+
+void on_ble_passkey(uint32_t passkey)
+{
+    BleEvent event = {};
+    event.type = BleEventType::Passkey;
+    event.passkey = passkey;
+    if (xQueueSend(ble_events, &event, 0) != pdTRUE) {
+        ESP_LOGW(tag, "Bluetooth pairing event queue full");
+    }
+}
+
+void process_ble_events()
+{
+    BleEvent event = {};
+    while (xQueueReceive(ble_events, &event, 0) == pdTRUE) {
+        if (event.type == BleEventType::Status) {
+            game_ui_ble_status(ui, event.text);
+            continue;
+        }
+        if (event.type == BleEventType::Connection) {
+            if (event.connected) ble_keyboard_set_leds(ble_key_state.leds());
+            continue;
+        }
+        if (event.type == BleEventType::Passkey) {
+            game_ui_ble_passkey(ui, event.passkey != BLE_PASSKEY_DISMISS, event.passkey);
+            continue;
+        }
+        const auto translated = translate_ble_key(event.key, ble_key_state);
+        switch (translated.action) {
+        case BleKeyAction::Character:
+            game_ui_keyboard_action(ui, GameKeyboardAction::Character, translated.character);
+            break;
+        case BleKeyAction::Backspace:
+            game_ui_keyboard_action(ui, GameKeyboardAction::Backspace);
+            break;
+        case BleKeyAction::Delete:
+            game_ui_keyboard_action(ui, GameKeyboardAction::Delete);
+            break;
+        case BleKeyAction::Left:
+            game_ui_keyboard_action(ui, GameKeyboardAction::Left);
+            break;
+        case BleKeyAction::Right:
+            game_ui_keyboard_action(ui, GameKeyboardAction::Right);
+            break;
+        case BleKeyAction::Enter:
+            game_ui_keyboard_action(ui, GameKeyboardAction::Enter);
+            break;
+        case BleKeyAction::LockChanged:
+            ble_keyboard_set_leds(ble_key_state.leds());
+            break;
+        case BleKeyAction::None:
+            break;
+        }
+    }
+}
+
+void init_ble_keyboard()
+{
+    const esp_err_t error = nvs_flash_init();
+    if (error != ESP_OK) {
+        ESP_LOGE(tag, "Bluetooth bond storage unavailable: %s", esp_err_to_name(error));
+        return;
+    }
+    ble_events = xQueueCreate(16, sizeof(BleEvent));
+    if (!ble_events) {
+        ESP_LOGE(tag, "Cannot create Bluetooth input queue");
+        return;
+    }
+    ble_keyboard_set_callback(on_ble_key);
+    ble_keyboard_set_status_text_callback(on_ble_status);
+    ble_keyboard_set_connect_callback(on_ble_connection);
+    ble_keyboard_set_passkey_callback(on_ble_passkey);
+    ble_keyboard_init_idle();
+    ble_ready = true;
 }
 
 uint32_t tick_ms() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
@@ -316,8 +442,10 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
     if (!input) return ESP_ERR_NO_MEM;
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(input, read_touch);
+    init_ble_keyboard();
     try {
-        ui = game_ui_create(stories, {start_story, submit_command, submit_slot}, nullptr);
+        ui = game_ui_create(stories,
+                            {start_story, submit_command, submit_slot, request_ble_scan}, nullptr);
     } catch (const std::bad_alloc &) {
         ESP_LOGE(tag, "Insufficient memory for the game UI");
         return ESP_ERR_NO_MEM;
@@ -330,6 +458,7 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
     TickType_t last_report = xTaskGetTickCount();
     while (true) {
         process_events();
+        if (ble_events) process_ble_events();
         poll_button(button_up, up, true);
         poll_button(button_down, down, false);
         if (card_ready && gpio_get_level(card_detect) != 0 && !removed_reported) {

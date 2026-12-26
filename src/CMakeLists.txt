@@ -5,7 +5,7 @@ if(SDKCONFIG MATCHES "sdkconfig\\.sticky-lvgl$")
 endif()
 set(sticky_game_sources)
 if(SDKCONFIG MATCHES "sdkconfig\\.sticky-game$")
-    list(APPEND sticky_requirements lvgl)
+    list(APPEND sticky_requirements lvgl ble_keyboard nvs_flash)
     list(APPEND sticky_game_sources "game_runtime.cpp" "game_storage.cpp" "game_ui.cpp")
 endif()
 

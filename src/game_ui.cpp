@@ -20,6 +20,7 @@ struct GameUi {
     lv_obj_t *keyboard = nullptr;
     lv_obj_t *toggle_label = nullptr;
     lv_obj_t *status = nullptr;
+    lv_obj_t *ble_status = nullptr;
     lv_obj_t *modal = nullptr;
     unsigned page = 0;
     bool waiting = false;
@@ -120,6 +121,8 @@ void scroll_down(lv_event_t *event)
     game_ui_scroll(static_cast<GameUi *>(lv_event_get_user_data(event)), false);
 }
 
+void scan_keyboard(lv_event_t *event);
+
 void build_game(GameUi *ui)
 {
     lv_obj_clean(ui->screen);
@@ -168,11 +171,18 @@ void build_game(GameUi *ui)
     ui->toggle_label = lv_obj_get_child(toggle, 0);
     lv_obj_t *status_button = button(ui->screen, 705, 420, 85, 44, "STATUS", shortcut, ui);
     lv_obj_set_user_data(status_button, const_cast<char *>("/status"));
+    lv_obj_t *scan_button = button(ui->screen, 620, 80, 170, 48, "BLE SCAN", scan_keyboard, ui);
+    lv_obj_set_style_text_font(lv_obj_get_child(scan_button, 0), &lv_font_montserrat_16, 0);
     ui->status = lv_label_create(ui->screen);
     lv_obj_set_pos(ui->status, 620, 8);
     lv_obj_set_width(ui->status, 170);
     lv_obj_set_style_text_font(ui->status, &lv_font_montserrat_16, 0);
     lv_label_set_text(ui->status, "Starting");
+    ui->ble_status = lv_label_create(ui->screen);
+    lv_obj_set_pos(ui->ble_status, 620, 36);
+    lv_obj_set_width(ui->ble_status, 170);
+    lv_obj_set_style_text_font(ui->ble_status, &lv_font_montserrat_16, 0);
+    lv_label_set_text(ui->ble_status, "Bluetooth off");
 }
 
 void select_story(lv_event_t *event)
@@ -221,6 +231,15 @@ void choose_slot(lv_event_t *event)
         ui->modal = nullptr;
         lv_label_set_text(ui->status, "Working...");
     }
+}
+
+void scan_keyboard(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    lv_label_set_text(ui->ble_status, ui->callbacks.scan_keyboard &&
+                      ui->callbacks.scan_keyboard(ui->context)
+                          ? "Starting BLE scan..."
+                          : "Bluetooth unavailable");
 }
 }
 
@@ -299,6 +318,49 @@ void game_ui_finished(GameUi *ui, const char *message)
     lv_obj_add_state(ui->input, LV_STATE_DISABLED);
     game_ui_output(ui, message);
     lv_label_set_text(ui->status, "Restart");
+}
+
+void game_ui_keyboard_action(GameUi *ui, GameKeyboardAction action, char character)
+{
+    if (!ui->waiting) return;
+    switch (action) {
+    case GameKeyboardAction::Character:
+        lv_textarea_add_char(ui->input, character);
+        break;
+    case GameKeyboardAction::Backspace:
+        lv_textarea_delete_char(ui->input);
+        break;
+    case GameKeyboardAction::Delete:
+        lv_textarea_delete_char_forward(ui->input);
+        break;
+    case GameKeyboardAction::Left:
+        lv_textarea_cursor_left(ui->input);
+        break;
+    case GameKeyboardAction::Right:
+        lv_textarea_cursor_right(ui->input);
+        break;
+    case GameKeyboardAction::Enter:
+        lv_obj_send_event(ui->input, LV_EVENT_READY, nullptr);
+        break;
+    }
+}
+
+void game_ui_ble_status(GameUi *ui, const char *status)
+{
+    if (ui->ble_status) lv_label_set_text(ui->ble_status, status);
+}
+
+void game_ui_ble_passkey(GameUi *ui, bool visible, uint32_t passkey)
+{
+    if (!ui->ble_status) return;
+    if (!visible) {
+        lv_label_set_text(ui->ble_status, "Pairing finished");
+        return;
+    }
+    char message[48];
+    std::snprintf(message, sizeof(message), "Pair code:\n%06lu\nType on keyboard",
+                  static_cast<unsigned long>(passkey));
+    lv_label_set_text(ui->ble_status, message);
 }
 
 void game_ui_scroll(GameUi *ui, bool older)

@@ -49,6 +49,7 @@ class GameSimulatorTest(unittest.TestCase):
         sim.sim_game_init.argtypes = [ctypes.c_char_p]
         sim.sim_game_step.argtypes = [ctypes.c_uint]
         sim.sim_game_pointer.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        sim.sim_game_keyboard_action.argtypes = [ctypes.c_uint, ctypes.c_char]
         sim.sim_game_text.restype = ctypes.c_char_p
         sim.sim_game_input.restype = ctypes.c_char_p
         sim.sim_game_frame.restype = ctypes.POINTER(ctypes.c_ubyte)
@@ -80,10 +81,20 @@ class GameSimulatorTest(unittest.TestCase):
             frame = ctypes.string_at(sim.sim_game_frame(), 800 * 480 * 3)
             self.assertIn(b"\x00\x00\x00", frame)
             self.assertIn(b"\xff\xff\xff", frame)
+            sim.sim_game_keyboard_action(0, b"z")
+            self.assertEqual(sim.sim_game_input(), b"")
             tap(150, 100)  # first story
             wait(2)
             self.assertIn(b"hello", sim.sim_game_text())
-            tap(660, 337)  # LOOK
+            for character in "loikx":
+                sim.sim_game_keyboard_action(0, character.encode())
+            sim.sim_game_keyboard_action(1, b"\0")  # Backspace removes x
+            sim.sim_game_keyboard_action(3, b"\0")  # Left
+            sim.sim_game_keyboard_action(3, b"\0")  # Left
+            sim.sim_game_keyboard_action(0, b"o")
+            sim.sim_game_keyboard_action(2, b"\0")  # Delete
+            self.assertEqual(sim.sim_game_input(), b"look")
+            sim.sim_game_keyboard_action(5, b"\0")  # Enter
             wait(3)
             tap(90, 245)   # keyboard taps outside the modal must not type ahead
             self.assertEqual(sim.sim_game_input(), b"")

@@ -51,9 +51,11 @@ jobs:
           grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC=y$' sdkconfig.sticky-game
           grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=0x8$' sdkconfig.sticky-game
           ! grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC=y$' sdkconfig.sticky-game
-          ! grep -q '^CONFIG_BT_ENABLED=y$' sdkconfig.sticky-game
+          grep -q '^CONFIG_BT_ENABLED=y$' sdkconfig.sticky-game
+          grep -q '^CONFIG_BT_BLUEDROID_ENABLED=y$' sdkconfig.sticky-game
           python3 -c 'from pathlib import Path; b=Path(".pio/build/sticky-game/firmware.bin").read_bytes(); assert b[0] == 0xe9 and int.from_bytes(b[12:14], "little") == 9 and int.from_bytes(b[28:32], "little") >= 256 and b[32:36] == bytes.fromhex("3254cdab") and b[80:112].split(bytes([0]))[0] == b"sticky_profile_v1" and len(b) <= 0x800000'
           cp components/bocfel/LICENSE .pio/build/sticky-game/BOCFEL-LICENSE
+          cp third_party/draftling-LICENSE .pio/build/sticky-game/DRAFTLING-LICENSE
           cp third_party/lvgl-LICENSE .pio/build/sticky-game/LVGL-LICENSE
           cp third_party/sticky-bunny-LICENSE .pio/build/sticky-game/STICKY-BUNNY-LICENSE
           for package in framework-espidf toolchain-xtensa-esp-elf; do
@@ -71,6 +73,7 @@ jobs:
           path: |
             .pio/build/sticky-game/firmware.bin
             .pio/build/sticky-game/BOCFEL-LICENSE
+            .pio/build/sticky-game/DRAFTLING-LICENSE
             .pio/build/sticky-game/LVGL-LICENSE
             .pio/build/sticky-game/STICKY-BUNNY-LICENSE
             .pio/build/sticky-game/framework-espidf-licenses.tar.gz

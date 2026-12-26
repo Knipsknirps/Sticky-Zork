@@ -6,7 +6,7 @@ The initial focus is **Zork I, II and III**. The intended firmware combines a Z-
 
 ## Project status
 
-The project includes a PlatformIO/ESP-IDF foundation, a host-testable UI model, and a hardware diagnostic. Display output, touch coordinates and FAT mounting have been tested on a Sticky. An experimental Bocfel prototype has also run Zork I interactively on the device through a serial terminal. A separate Bluetooth-free touch game prototype integrates a story picker, Bocfel and save slots, but **has not been tested on a physical device**. Its native integration test uses a small generated story, not Zork.
+The project includes a PlatformIO/ESP-IDF foundation, a host-testable UI model, and a hardware diagnostic. Display output, touch coordinates and FAT mounting have been tested on a Sticky. An experimental Bocfel prototype has also run Zork I interactively on the device through a serial terminal. The touch game prototype integrates a story picker, Bocfel, save slots and an optional Bluetooth keyboard, but **has not been tested on a physical device**. Its native integration test uses a small generated story, not Zork.
 
 The larger interface described below remains a design proposal; the touch game prototype implements a smaller subset described separately.
 
@@ -124,7 +124,7 @@ references, not code imported into the LVGL prototype.
 
 ## Architecture and roadmap
 
-### Bluetooth-free touch game prototype
+### Touch game with optional Bluetooth keyboard
 
 The separate `sticky-game` app uses LVGL on the UI task and Bocfel on a worker
 task. A bounded queue applies backpressure to interpreter output without
@@ -132,7 +132,16 @@ blocking touch handling. The interpreter periodically yields even during
 compute-heavy stories. The E-Ink refresh worker coalesces frames. ESP-IDF
 arbitrates individual SPI transactions for the display and microSD card; their
 concurrent operation, timings, PSRAM use and stack headroom **need device
-validation**. Bluetooth is not enabled in this build.
+validation**.
+
+Touch is available without starting the Bluetooth radio. The game initializes
+the BLE keyboard host in idle mode; tap **BLE SCAN** in the game screen to turn
+Bluetooth on and scan for a keyboard. BLE input supports US-QWERTY characters,
+Shift/Caps Lock, Num Lock, keypad input, cursor movement, Backspace, Delete and
+Enter. During first pairing, the display shows the six-digit passkey to type on
+the keyboard. If a keyboard does not connect, BLE stops after five minutes; tap
+**BLE SCAN** again to retry. Bluetooth key events are marshalled to the LVGL task
+so the callback task never edits UI objects directly. BLE bond storage uses NVS.
 Medium-sized allocations prefer PSRAM; 64 KiB of internal memory is reserved
 for internal/DMA allocations, including task stacks.
 

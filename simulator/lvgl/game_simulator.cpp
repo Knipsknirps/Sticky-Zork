@@ -190,7 +190,7 @@ int sim_game_init(const char *dir)
     if (!indev) return 0;
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, read_pointer);
-    ui = game_ui_create(stories, {start, submit, slot}, nullptr);
+    ui = game_ui_create(stories, {start, submit, slot, nullptr}, nullptr);
     return 1;
 }
 
@@ -219,6 +219,12 @@ void sim_game_step(unsigned ms)
 void sim_game_pointer(int x, int y, int down)
 {
     pointer.x = x; pointer.y = y; pressed = down != 0;
+}
+void sim_game_keyboard_action(unsigned action, char character)
+{
+    if (action <= static_cast<unsigned>(GameKeyboardAction::Enter)) {
+        game_ui_keyboard_action(ui, static_cast<GameKeyboardAction>(action), character);
+    }
 }
 int sim_game_phase() { return phase; }
 unsigned sim_game_yields() { return yield_count.load(); }
