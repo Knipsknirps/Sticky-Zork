@@ -55,6 +55,14 @@ jobs:
           cp components/bocfel/LICENSE .pio/build/sticky-game/BOCFEL-LICENSE
           cp third_party/lvgl-LICENSE .pio/build/sticky-game/LVGL-LICENSE
           cp third_party/sticky-bunny-LICENSE .pio/build/sticky-game/STICKY-BUNNY-LICENSE
+          for package in framework-espidf toolchain-xtensa-esp-elf; do
+            (cd "$HOME/.platformio/packages/$package" && \
+              find . -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' \) -print0 | \
+              tar --null -czf "$GITHUB_WORKSPACE/.pio/build/sticky-game/$package-licenses.tar.gz" -T -)
+          done
+          (cd .pio/libdeps/sticky-game/lvgl && \
+            find . -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'ofl*' -o -iname 'ufl*' \) -print0 | \
+            tar --null -czf "$GITHUB_WORKSPACE/.pio/build/sticky-game/lvgl-extra-licenses.tar.gz" -T -)
       - name: Upload touch game app
         uses: actions/upload-artifact@v6
         with:
@@ -64,6 +72,9 @@ jobs:
             .pio/build/sticky-game/BOCFEL-LICENSE
             .pio/build/sticky-game/LVGL-LICENSE
             .pio/build/sticky-game/STICKY-BUNNY-LICENSE
+            .pio/build/sticky-game/framework-espidf-licenses.tar.gz
+            .pio/build/sticky-game/toolchain-xtensa-esp-elf-licenses.tar.gz
+            .pio/build/sticky-game/lvgl-extra-licenses.tar.gz
           include-hidden-files: true
           if-no-files-found: error
 
