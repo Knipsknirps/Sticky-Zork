@@ -52,19 +52,32 @@ In this keyboard-only prototype, the ready event is tested but is not yet
 connected to a game.
 
 The **BLE Scan** button starts BLE only when explicitly tapped. The
-prototype then scans for a BLE HID keyboard and supports US-QWERTY key input,
+prototype then scans for a BLE HID keyboard. It supports US-QWERTY and German
+QWERTZ, including German umlauts, AltGr and common accent dead keys, as well as
 Shift, Caps Lock, the numeric keypad, left/right arrows, Delete, Backspace and
-Enter in the command field. Num Lock is initially on; when off, keypad left,
-right and Delete work as navigation keys. Lock indicator LEDs are updated when
-the keyboard supports an output report. Other keyboard layouts, including German
-QWERTZ, are not yet supported. The UI updates
+Enter. Num Lock is initially on; when off, keypad left, right and Delete work as
+navigation keys. Lock indicator LEDs are updated when the keyboard supports an
+output report.
+
+The prototype reads the optional HID Information country code: German (9) and
+US (33) select the corresponding layout. Most keyboards report zero; in that
+case, or for an unsupported code or a read failure, select **DE QWERTZ** or
+**US QWERTY** on the screen. Bluetooth text input waits until a layout is known;
+the touch keyboard is unaffected. Either button also overrides detection, and
+the choice is saved in NVS for that Bluetooth address. Some devices rotate
+their Bluetooth address, in which case the selection may be requested again.
+Other national layouts are not supported. The UI updates
 connection and pairing status; bonds are stored in NVS for reconnects. This
 uses Draftling's MIT-licensed BLE keyboard host component, adapted from
 [clackups/draftling at `99309e2`](https://github.com/clackups/draftling/tree/99309e2bfa803a99d58c453ea345e3c250abc59f/firmware/components/ble_keyboard).
 Draftling's complete firmware requires ESP-IDF 6.1; Sticky-Zork remains on its
 device-tested ESP-IDF 5.4.1 and uses its bundled `esp_hid` host. The initial BLE
-prototype has connected to an RK98RGB keyboard on the Sticky; the new lock and
-keypad behavior still requires hardware validation.
+prototype has connected to an RK98RGB keyboard on the Sticky, including Caps
+Lock and keypad entry. Layout detection, selection, and German character input
+still require hardware validation.
+
+The input font is a subset of Montserrat, distributed under the SIL Open Font
+License in `third_party/Montserrat-OFL.txt`.
 
 Build the app image with:
 

@@ -9,6 +9,9 @@ struct KeyboardUi {
     lv_obj_t *toggle_label;
     lv_obj_t *bluetooth_scan;
     lv_obj_t *bluetooth_status;
+    lv_obj_t *layout_status;
+    lv_obj_t *layout_us;
+    lv_obj_t *layout_de;
 };
 
 KeyboardUi *create_keyboard_ui();

@@ -67,6 +67,10 @@ typedef void (*ble_passkey_cb_t)(uint32_t passkey);
  * disconnect.  Invoked from the HID host task context. */
 typedef void (*ble_connect_cb_t)(bool connected);
 
+/* Country code from HID Information; zero means unavailable or unspecified. */
+typedef void (*ble_country_cb_t)(const uint8_t address[6], uint8_t country);
+void ble_keyboard_set_country_callback(ble_country_cb_t cb);
+
 /* Status text callback: called with a human-readable status message
  * whenever the BLE keyboard connection state changes (scanning,
  * connecting, retrying, etc.).  The string is valid only for the

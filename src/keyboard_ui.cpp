@@ -4,6 +4,8 @@
 
 #include <cstring>
 
+LV_FONT_DECLARE(sticky_input_font)
+
 namespace {
 KeyboardUi ui;
 
@@ -78,11 +80,35 @@ KeyboardUi *create_keyboard_ui()
 
     ui.bluetooth_status = lv_label_create(screen);
     lv_obj_set_pos(ui.bluetooth_status, 630, 70);
-    lv_obj_set_size(ui.bluetooth_status, 155, 310);
+    lv_obj_set_size(ui.bluetooth_status, 155, 140);
     lv_obj_set_style_text_font(ui.bluetooth_status, &lv_font_montserrat_16, 0);
     lv_label_set_text(ui.bluetooth_status, "Bluetooth off");
 
+    ui.layout_status = lv_label_create(screen);
+    lv_obj_set_pos(ui.layout_status, 630, 220);
+    lv_obj_set_size(ui.layout_status, 155, 55);
+    lv_obj_set_style_text_font(ui.layout_status, &lv_font_montserrat_16, 0);
+    lv_label_set_text(ui.layout_status, "Keyboard layout");
+    lv_obj_add_flag(ui.layout_status, LV_OBJ_FLAG_HIDDEN);
+    ui.layout_de = lv_button_create(screen);
+    lv_obj_set_pos(ui.layout_de, 630, 280);
+    lv_obj_set_size(ui.layout_de, 150, 45);
+    lv_obj_t *de_label = lv_label_create(ui.layout_de);
+    lv_label_set_text(de_label, "DE QWERTZ");
+    lv_obj_set_style_text_font(de_label, &lv_font_montserrat_16, 0);
+    lv_obj_center(de_label);
+    lv_obj_add_flag(ui.layout_de, LV_OBJ_FLAG_HIDDEN);
+    ui.layout_us = lv_button_create(screen);
+    lv_obj_set_pos(ui.layout_us, 630, 335);
+    lv_obj_set_size(ui.layout_us, 150, 45);
+    lv_obj_t *us_label = lv_label_create(ui.layout_us);
+    lv_label_set_text(us_label, "US QWERTY");
+    lv_obj_set_style_text_font(us_label, &lv_font_montserrat_16, 0);
+    lv_obj_center(us_label);
+    lv_obj_add_flag(ui.layout_us, LV_OBJ_FLAG_HIDDEN);
+
     ui.input = lv_textarea_create(screen);
+    lv_obj_set_style_text_font(ui.input, &sticky_input_font, 0);
     lv_obj_set_pos(ui.input, 15, 80);
     lv_obj_set_size(ui.input, 590, 60);
     lv_textarea_set_one_line(ui.input, true);

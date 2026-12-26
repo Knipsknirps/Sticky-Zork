@@ -14,7 +14,8 @@ FetchContent_Declare(lvgl
     GIT_SHALLOW FALSE)
 FetchContent_MakeAvailable(lvgl)
 
-add_library(sticky_lvgl_sim SHARED simulator.cpp ../../src/keyboard_ui.cpp)
+add_library(sticky_lvgl_sim SHARED simulator.cpp ../../src/keyboard_ui.cpp
+    ../../src/graphics/sticky_input_font.c)
 target_compile_features(sticky_lvgl_sim PRIVATE cxx_std_17)
 target_compile_definitions(sticky_lvgl_sim PRIVATE STICKY_LVGL_PROTOTYPE)
 target_include_directories(sticky_lvgl_sim PRIVATE ../../src)

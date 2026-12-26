@@ -11,10 +11,13 @@ class KeyboardSimulatorTest(unittest.TestCase):
         sim = load_library(library.resolve())
         sim.sim_text.restype = ctypes.c_char_p
         sim.sim_bluetooth_status.restype = ctypes.c_char_p
+        sim.sim_input_has_glyph.argtypes = [ctypes.c_uint32]
+        sim.sim_add_text.argtypes = [ctypes.c_char_p]
         sim.sim_hidden.restype = ctypes.c_int
         sim.sim_mode.restype = ctypes.c_int
         sim.sim_ready_events.restype = ctypes.c_uint
         sim.sim_confirm_hidden.restype = ctypes.c_int
+        sim.sim_layout_choice.restype = ctypes.c_uint
         sim.sim_rect.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
         sim.sim_step(50)
 
@@ -76,6 +79,16 @@ class KeyboardSimulatorTest(unittest.TestCase):
         tap(55, 110)  # move caret into existing text
         tap(90, 205)
         self.assertEqual(sim.sim_text(), b"oqpen chestqQ1")
+        for glyph in "äöüÄÖÜß€":
+            self.assertTrue(sim.sim_input_has_glyph(ord(glyph)), glyph)
+        sim.sim_add_text("äöüß€".encode())
+        self.assertIn("äöüß€", sim.sim_text().decode())
+        sim.sim_show_layout()
+        sim.sim_step(50)
+        tap(705, 302)
+        self.assertEqual(sim.sim_layout_choice(), 1)
+        tap(705, 356)
+        self.assertEqual(sim.sim_layout_choice(), 2)
 
 
 if __name__ == "__main__":

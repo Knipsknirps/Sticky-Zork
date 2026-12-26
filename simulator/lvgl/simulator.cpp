@@ -11,11 +11,17 @@ uint8_t rgb[width * height * 3];
 lv_point_t pointer;
 bool pressed;
 unsigned ready_events;
+unsigned layout_choice;
 KeyboardUi *ui;
 
 void command_ready(lv_event_t *)
 {
     ++ready_events;
+}
+
+void layout_clicked(lv_event_t *event)
+{
+    layout_choice = lv_event_get_current_target_obj(event) == ui->layout_de ? 1 : 2;
 }
 
 void flush(lv_display_t *display, const lv_area_t *, uint8_t *)
@@ -54,6 +60,8 @@ int sim_init()
     lv_indev_set_read_cb(input, read_pointer);
     ui = create_keyboard_ui();
     lv_obj_add_event_cb(ui->input, command_ready, LV_EVENT_READY, nullptr);
+    lv_obj_add_event_cb(ui->layout_de, layout_clicked, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(ui->layout_us, layout_clicked, LV_EVENT_CLICKED, nullptr);
     return 1;
 }
 
@@ -71,7 +79,21 @@ void sim_pointer(int x, int y, int down)
 }
 
 const uint8_t *sim_frame() { return rgb; }
+unsigned sim_layout_choice() { return layout_choice; }
+void sim_show_layout()
+{
+    lv_obj_remove_flag(ui->layout_status, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(ui->layout_de, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(ui->layout_us, LV_OBJ_FLAG_HIDDEN);
+}
 const char *sim_text() { return lv_textarea_get_text(ui->input); }
+void sim_add_text(const char *text) { lv_textarea_add_text(ui->input, text); }
+int sim_input_has_glyph(uint32_t codepoint)
+{
+    lv_font_glyph_dsc_t glyph = {};
+    const lv_font_t *font = lv_obj_get_style_text_font(ui->input, LV_PART_MAIN);
+    return lv_font_get_glyph_dsc(font, &glyph, codepoint, 0) && !glyph.is_placeholder;
+}
 const char *sim_bluetooth_status() { return lv_label_get_text(ui->bluetooth_status); }
 int sim_hidden() { return lv_obj_has_flag(ui->keyboard, LV_OBJ_FLAG_HIDDEN); }
 int sim_mode() { return lv_keyboard_get_mode(ui->keyboard); }

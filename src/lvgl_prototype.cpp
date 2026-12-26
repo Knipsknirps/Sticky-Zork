@@ -7,6 +7,7 @@
 
 #include "diagnostic_geometry.h"
 #include "ble_keymap.h"
+#include "ble_layout.h"
 #include "ble_keyboard.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -19,6 +20,7 @@
 #include "keyboard_ui.h"
 #include "lvgl.h"
 #include "nvs_flash.h"
+#include "nvs.h"
 #include "rgb565_mono.h"
 
 namespace {
@@ -40,13 +42,20 @@ KeyboardUi *keyboard_ui;
 QueueHandle_t ble_event_queue;
 bool ble_passkey_visible;
 BleKeyState ble_key_state;
+BleLayout ble_layout = BleLayout::Unknown;
+bool ble_layout_saved;
+bool ble_connected;
+uint8_t ble_address[6];
 
-enum class BleUiEventType : uint8_t { Key, Status, Connection, Passkey };
+enum class BleUiEventType : uint8_t { Key, Status, Connection, Passkey, Country };
 struct BleUiEvent {
     BleUiEventType type;
     kb_event_t key;
     bool connected;
     uint32_t passkey;
+    uint8_t country;
+    uint8_t address[6];
+    bool has_address;
     char status[96];
 };
 
@@ -78,7 +87,97 @@ void on_ble_connection(bool connected)
     BleUiEvent event = {};
     event.type = BleUiEventType::Connection;
     event.connected = connected;
+    if (connected) event.has_address = ble_keyboard_get_device_addr(event.address);
     enqueue_ble_event(event);
+}
+
+void on_ble_country(const uint8_t address[6], uint8_t country)
+{
+    BleUiEvent event = {};
+    event.type = BleUiEventType::Country;
+    std::memcpy(event.address, address, sizeof(event.address));
+    event.country = country;
+    enqueue_ble_event(event);
+}
+
+void layout_key(char (&key)[13], const uint8_t address[6])
+{
+    std::snprintf(key, sizeof(key), "%02X%02X%02X%02X%02X%02X",
+                  unsigned(address[0]), unsigned(address[1]), unsigned(address[2]),
+                  unsigned(address[3]), unsigned(address[4]), unsigned(address[5]));
+}
+
+void set_layout(BleLayout layout, const char *label)
+{
+    ble_layout = layout;
+    ble_key_state.german = layout == BleLayout::German;
+    ble_key_state.dead_key = 0;
+    lv_label_set_text(keyboard_ui->layout_status, label);
+}
+
+void select_layout(lv_event_t *event)
+{
+    if (!ble_connected) return;
+    const BleLayout chosen = lv_event_get_current_target_obj(event) == keyboard_ui->layout_de ?
+                             BleLayout::German : BleLayout::Us;
+    char key[13];
+    layout_key(key, ble_address);
+    nvs_handle_t handle;
+    esp_err_t error = nvs_open("kb_layout", NVS_READWRITE, &handle);
+    if (error == ESP_OK) {
+        error = nvs_set_u8(handle, key, static_cast<uint8_t>(chosen));
+        if (error == ESP_OK) error = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    ble_layout_saved = true;
+    if (error != ESP_OK) {
+        ESP_LOGE(tag, "Cannot store keyboard layout: %s", esp_err_to_name(error));
+        set_layout(chosen, chosen == BleLayout::German ? "DE (not saved)" : "US (not saved)");
+    } else {
+        set_layout(chosen, chosen == BleLayout::German ? "DE (saved)" : "US (saved)");
+    }
+}
+
+void layout_connection(const BleUiEvent &event)
+{
+    ble_connected = event.connected && event.has_address;
+    ble_layout_saved = false;
+    ble_layout = BleLayout::Unknown;
+    ble_key_state.dead_key = 0;
+    if (!ble_connected) {
+        lv_obj_add_flag(keyboard_ui->layout_status, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(keyboard_ui->layout_de, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(keyboard_ui->layout_us, LV_OBJ_FLAG_HIDDEN);
+        if (event.connected) ESP_LOGE(tag, "Bluetooth keyboard address unavailable");
+        return;
+    }
+    std::memcpy(ble_address, event.address, sizeof(ble_address));
+    lv_obj_remove_flag(keyboard_ui->layout_status, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(keyboard_ui->layout_de, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(keyboard_ui->layout_us, LV_OBJ_FLAG_HIDDEN);
+    set_layout(BleLayout::Unknown, "Detecting...");
+    char key[13];
+    layout_key(key, ble_address);
+    nvs_handle_t handle;
+    esp_err_t error = nvs_open("kb_layout", NVS_READONLY, &handle);
+    uint8_t value = 0;
+    if (error == ESP_OK) {
+        error = nvs_get_u8(handle, key, &value);
+        nvs_close(handle);
+    }
+    if (error == ESP_OK) {
+        const BleLayout stored = ble_layout_from_saved(value);
+        if (stored != BleLayout::Unknown) {
+            ble_layout_saved = true;
+            set_layout(stored, stored == BleLayout::German ? "DE (saved)" : "US (saved)");
+        } else {
+            ESP_LOGE(tag, "Stored keyboard layout is invalid: %u", unsigned(value));
+            lv_label_set_text(keyboard_ui->layout_status, "Invalid setting;\nchoose layout");
+        }
+    } else if (error != ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGE(tag, "Cannot read keyboard layout: %s", esp_err_to_name(error));
+        lv_label_set_text(keyboard_ui->layout_status, "Storage error;\nchoose layout");
+    }
 }
 
 void on_ble_passkey(uint32_t passkey)
@@ -97,10 +196,28 @@ void request_ble_scan(lv_event_t *)
 
 void apply_ble_key(const kb_event_t &key)
 {
+    if (ble_layout == BleLayout::Unknown) return;
     const BleKeyTranslation translated = translate_ble_key(key, ble_key_state);
     switch (translated.action) {
     case BleKeyAction::Character:
-        lv_textarea_add_char(keyboard_ui->input, translated.character);
+        {
+            const uint32_t characters[] = {translated.character, translated.second};
+            for (const uint32_t c : characters) {
+                if (!c) continue;
+                char text[4] = {};
+                if (c < 0x80) {
+                    text[0] = static_cast<char>(c);
+                } else if (c < 0x800) {
+                    text[0] = static_cast<char>(0xc0 | (c >> 6));
+                    text[1] = static_cast<char>(0x80 | (c & 0x3f));
+                } else {
+                    text[0] = static_cast<char>(0xe0 | (c >> 12));
+                    text[1] = static_cast<char>(0x80 | ((c >> 6) & 0x3f));
+                    text[2] = static_cast<char>(0x80 | (c & 0x3f));
+                }
+                lv_textarea_add_text(keyboard_ui->input, text);
+            }
+        }
         break;
     case BleKeyAction::Backspace:
         lv_textarea_delete_char(keyboard_ui->input);
@@ -121,6 +238,7 @@ void apply_ble_key(const kb_event_t &key)
         ble_keyboard_set_leds(ble_key_state.leds());
         break;
     case BleKeyAction::None:
+    case BleKeyAction::DeadKey:
         break;
     }
 }
@@ -142,12 +260,28 @@ void process_ble_events()
             }
             break;
         case BleUiEventType::Connection:
+            layout_connection(event);
             if (event.connected) {
                 ble_keyboard_set_leds(ble_key_state.leds());
             }
             if (!ble_passkey_visible) {
                 lv_label_set_text(keyboard_ui->bluetooth_status,
                                   event.connected ? "Keyboard connected" : "Keyboard disconnected");
+            }
+            break;
+        case BleUiEventType::Country:
+            if (ble_connected && !ble_layout_saved &&
+                std::memcmp(event.address, ble_address, sizeof(ble_address)) == 0) {
+                const BleLayout detected = ble_layout_from_country(event.country);
+                if (detected == BleLayout::Unknown) {
+                    if (event.country == 0) {
+                        set_layout(detected, "Choose layout");
+                    } else {
+                        set_layout(detected, "Unsupported;\nchoose layout");
+                    }
+                } else {
+                    set_layout(detected, detected == BleLayout::German ? "DE (detected)" : "US (detected)");
+                }
             }
             break;
         case BleUiEventType::Passkey:
@@ -184,6 +318,7 @@ void init_ble_keyboard()
     ble_keyboard_set_callback(on_ble_key);
     ble_keyboard_set_status_text_callback(on_ble_status);
     ble_keyboard_set_connect_callback(on_ble_connection);
+    ble_keyboard_set_country_callback(on_ble_country);
     ble_keyboard_set_passkey_callback(on_ble_passkey);
     ble_keyboard_init_idle();
 }
@@ -304,6 +439,8 @@ esp_err_t run_lvgl_prototype(seeed_epaper_panel_handle_t panel, GT911 &touch)
     init_ble_keyboard();
     lv_obj_add_event_cb(keyboard_ui->bluetooth_scan, request_ble_scan,
                         LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(keyboard_ui->layout_de, select_layout, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(keyboard_ui->layout_us, select_layout, LV_EVENT_CLICKED, nullptr);
     ESP_LOGI(tag, "LVGL keyboard test ready");
     while (true) {
         process_ble_events();

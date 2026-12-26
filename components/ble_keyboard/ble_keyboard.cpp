@@ -64,6 +64,7 @@ void ble_keyboard_forget_all(void)                                       {}
 void ble_keyboard_set_callback(kb_event_callback_t /*cb*/)               {}
 void ble_keyboard_set_passkey_callback(ble_passkey_cb_t /*cb*/)          {}
 void ble_keyboard_set_connect_callback(ble_connect_cb_t /*cb*/)          {}
+void ble_keyboard_set_country_callback(ble_country_cb_t /*cb*/)          {}
 void ble_keyboard_set_status_text_callback(ble_status_text_cb_t /*cb*/)  {}
 bool ble_keyboard_is_connected(void)                                     { return false; }
 void ble_keyboard_start_scan(void)                                       {}
@@ -83,6 +84,7 @@ int64_t ble_keyboard_last_pairing_activity_us(void)                      { retur
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/timers.h>
+#include <freertos/queue.h>
 #include <esp_timer.h>
 #include <esp_log.h>
 #if !defined(CONFIG_BT_CONTROLLER_DISABLED)
@@ -386,6 +388,23 @@ static void bonded_add(const esp_bd_addr_t bda,
 static kb_event_callback_t  s_callback = NULL;
 static ble_passkey_cb_t     s_passkey_cb = NULL;
 static ble_connect_cb_t     s_connect_cb = NULL;
+static ble_country_cb_t     s_country_cb = NULL;
+static constexpr uint16_t COUNTRY_APP_ID = 0x39a;
+static esp_gatt_if_t s_country_if = ESP_GATT_IF_NONE;
+static bool s_connection_announced = false;
+static uint32_t s_connection_epoch = 0;
+static bool s_country_open_pending = false;
+static bool s_country_client_retired = false;
+static SemaphoreHandle_t s_country_mutex = NULL;
+struct CountryGattEvent {
+    esp_gattc_cb_event_t event;
+    esp_gatt_status_t status;
+    uint16_t conn_id;
+    uint16_t handle;
+    uint16_t length;
+    uint8_t value[4];
+};
+static QueueHandle_t s_country_events = NULL;
 static volatile bool s_connected  = false;
 static volatile bool s_connecting = false;
 static volatile bool s_scan_params_ready = false;
@@ -1083,6 +1102,8 @@ static void hidh_callback(void *handler_args, esp_event_base_t base,
             }
 
             if (s_connect_cb) s_connect_cb(true);
+            __atomic_add_fetch(&s_connection_epoch, 1, __ATOMIC_ACQ_REL);
+            __atomic_store_n(&s_connection_announced, true, __ATOMIC_RELEASE);
 
             /* connect_task() sets s_open_returned once
              * esp_hidh_dev_open() is back, i.e. the reports are
@@ -1150,6 +1171,8 @@ static void hidh_callback(void *handler_args, esp_event_base_t base,
          * starts clean. */
         s_conn_update_pending = false;
         s_connected  = false;
+        __atomic_store_n(&s_connection_announced, false, __ATOMIC_RELEASE);
+        __atomic_add_fetch(&s_connection_epoch, 1, __ATOMIC_ACQ_REL);
         s_connecting = false;
         s_hidh_dev   = NULL;
         s_battery_level = -1;
@@ -1480,9 +1503,133 @@ static void open_watchdog_cb(TimerHandle_t timer)
 #define CONNECT_RETRIES     1
 #define CONNECT_RETRY_MS  250
 
+static bool country_wait(esp_gattc_cb_event_t expected, uint16_t conn, CountryGattEvent *out)
+{
+    const TickType_t start = xTaskGetTickCount();
+    const TickType_t timeout = pdMS_TO_TICKS(8000);
+    for (;;) {
+        const TickType_t elapsed = xTaskGetTickCount() - start;
+        if (elapsed >= timeout ||
+            xQueueReceive(s_country_events, out, timeout - elapsed) != pdTRUE) {
+            return false;
+        }
+        if (out->event == expected &&
+            (expected == ESP_GATTC_OPEN_EVT || out->conn_id == conn)) return true;
+        if (expected != ESP_GATTC_OPEN_EVT && out->conn_id == conn &&
+            (out->event == ESP_GATTC_CLOSE_EVT ||
+             out->event == ESP_GATTC_DISCONNECT_EVT)) return false;
+    }
+}
+
+static void country_detect(uint8_t address[6], esp_ble_addr_type_t addr_type)
+{
+    if (!s_country_cb) return;
+    for (unsigned attempt = 0;
+         !__atomic_load_n(&s_connection_announced, __ATOMIC_ACQUIRE) && attempt < 40;
+         ++attempt) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    if (!__atomic_load_n(&s_connection_announced, __ATOMIC_ACQUIRE)) return;
+    const uint32_t epoch = __atomic_load_n(&s_connection_epoch, __ATOMIC_ACQUIRE);
+    if (!s_country_mutex || xSemaphoreTake(s_country_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        ESP_LOGW(TAG, "HID country client busy; layout selection required");
+        if (__atomic_load_n(&s_connection_epoch, __ATOMIC_ACQUIRE) == epoch) {
+            s_country_cb(address, 0);
+        }
+        return;
+    }
+    uint8_t country = 0;
+    esp_gatt_if_t iface = __atomic_load_n(&s_country_if, __ATOMIC_ACQUIRE);
+    uint16_t conn = 0;
+    bool opened = false;
+    CountryGattEvent event = {};
+    for (unsigned attempt = 0; iface == ESP_GATT_IF_NONE && attempt < 20; ++attempt) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        iface = __atomic_load_n(&s_country_if, __ATOMIC_ACQUIRE);
+    }
+    if (!s_country_events || iface == ESP_GATT_IF_NONE || s_country_client_retired) {
+        ESP_LOGW(TAG, "HID country client unavailable");
+    } else {
+        while (xQueueReceive(s_country_events, &event, 0) == pdTRUE) {}
+        __atomic_store_n(&s_country_open_pending, true, __ATOMIC_RELEASE);
+        esp_ble_gatt_creat_conn_params_t params = {};
+        memcpy(params.remote_bda, address, sizeof(params.remote_bda));
+        params.remote_addr_type = addr_type;
+        params.own_addr_type = BLE_ADDR_TYPE_PUBLIC;
+        params.is_direct = true;
+        esp_err_t err = esp_ble_gattc_enh_open(iface, &params);
+        const bool got_open = err == ESP_OK && country_wait(ESP_GATTC_OPEN_EVT, 0, &event);
+        if (err == ESP_OK && !got_open) {
+            s_country_client_retired = true;
+            ESP_LOGW(TAG, "HID country client timed out; layout selection required");
+        }
+        if (got_open && event.status == ESP_GATT_OK) {
+            conn = event.conn_id;
+            opened = true;
+            err = esp_ble_gattc_search_service(iface, conn, NULL);
+            const bool got_search = err == ESP_OK &&
+                                    country_wait(ESP_GATTC_SEARCH_CMPL_EVT, conn, &event);
+            if (err == ESP_OK && !got_search) s_country_client_retired = true;
+            if (got_search &&
+                event.status == ESP_GATT_OK && event.conn_id == conn) {
+                esp_bt_uuid_t service_uuid = {};
+                service_uuid.len = ESP_UUID_LEN_16;
+                service_uuid.uuid.uuid16 = BLE_SVC_HID_UUID16;
+                esp_gattc_service_elem_t service = {};
+                uint16_t count = 1;
+                if (esp_ble_gattc_get_service(iface, conn, &service_uuid, &service,
+                                               &count, 0) == ESP_GATT_OK && count == 1) {
+                    esp_bt_uuid_t char_uuid = {};
+                    char_uuid.len = ESP_UUID_LEN_16;
+                    char_uuid.uuid.uuid16 = 0x2a4a; /* HID Information */
+                    esp_gattc_char_elem_t characteristic = {};
+                    count = 1;
+                    if (esp_ble_gattc_get_char_by_uuid(iface, conn, service.start_handle,
+                                                       service.end_handle, char_uuid,
+                                                       &characteristic, &count) == ESP_GATT_OK &&
+                        count == 1 && (characteristic.properties & ESP_GATT_CHAR_PROP_BIT_READ)) {
+                        err = esp_ble_gattc_read_char(iface, conn, characteristic.char_handle,
+                                                      ESP_GATT_AUTH_REQ_NO_MITM);
+                        const bool got_read = err == ESP_OK &&
+                                              country_wait(ESP_GATTC_READ_CHAR_EVT, conn, &event);
+                        if (err == ESP_OK && !got_read) s_country_client_retired = true;
+                        if (got_read &&
+                            event.status == ESP_GATT_OK && event.conn_id == conn &&
+                            event.handle == characteristic.char_handle && event.length == 4) {
+                            country = event.value[2];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    __atomic_store_n(&s_country_open_pending, false, __ATOMIC_RELEASE);
+    if (!opened && s_country_events) {
+        while (xQueueReceive(s_country_events, &event, 0) == pdTRUE) {
+            if (event.event == ESP_GATTC_OPEN_EVT && event.status == ESP_GATT_OK) {
+                conn = event.conn_id;
+                opened = true;
+            }
+        }
+    }
+    if (opened) {
+        esp_err_t err = esp_ble_gattc_close(iface, conn);
+        if (err != ESP_OK) ESP_LOGW(TAG, "HID country client close: %s", esp_err_to_name(err));
+    }
+    ESP_LOGI(TAG, "HID keyboard country code: %u", (unsigned)country);
+    if (__atomic_load_n(&s_connection_announced, __ATOMIC_ACQUIRE) &&
+        __atomic_load_n(&s_connection_epoch, __ATOMIC_ACQUIRE) == epoch) {
+        s_country_cb(address, country);
+    }
+    xSemaphoreGive(s_country_mutex);
+}
+
 static void connect_task(void *arg)
 {
     (void)arg;
+    uint8_t country_address[6];
+    memcpy(country_address, s_target_bda, sizeof(country_address));
+    const esp_ble_addr_type_t country_addr_type = s_target_addr_type;
     ESP_LOGI(TAG, "Connecting to keyboard \"%s\" "
              "(%02x:%02x:%02x:%02x:%02x:%02x)...",
              s_dev_name,
@@ -1565,6 +1712,9 @@ static void connect_task(void *arg)
                 ESP_LOGW(TAG, "BLE disabled mid-open; closing device");
                 esp_hidh_dev_close(dev);
                 dev = NULL;
+            }
+            if (dev) {
+                country_detect(country_address, country_addr_type);
             }
             break;
         }
@@ -1717,6 +1867,57 @@ static void gattc_event_handler(esp_gattc_cb_event_t event,
                                 esp_gatt_if_t gattc_if,
                                 esp_ble_gattc_cb_param_t *param)
 {
+    if (event == ESP_GATTC_REG_EVT && param->reg.app_id == COUNTRY_APP_ID) {
+        if (param->reg.status == ESP_GATT_OK) {
+            __atomic_store_n(&s_country_if, gattc_if, __ATOMIC_RELEASE);
+        } else {
+            ESP_LOGE(TAG, "HID country client registration failed: %d", param->reg.status);
+        }
+        return;
+    }
+    const esp_gatt_if_t country_if = __atomic_load_n(&s_country_if, __ATOMIC_ACQUIRE);
+    if (country_if != ESP_GATT_IF_NONE && gattc_if == country_if) {
+        CountryGattEvent e = {};
+        e.event = event;
+        switch (event) {
+        case ESP_GATTC_OPEN_EVT:
+            if (!__atomic_load_n(&s_country_open_pending, __ATOMIC_ACQUIRE)) {
+                if (param->open.status == ESP_GATT_OK) {
+                    esp_err_t close_err = esp_ble_gattc_close(gattc_if, param->open.conn_id);
+                    if (close_err != ESP_OK) {
+                        ESP_LOGW(TAG, "Late country client close: %s", esp_err_to_name(close_err));
+                    }
+                }
+                return;
+            }
+            e.status = param->open.status;
+            e.conn_id = param->open.conn_id;
+            break;
+        case ESP_GATTC_SEARCH_CMPL_EVT:
+            e.status = param->search_cmpl.status;
+            e.conn_id = param->search_cmpl.conn_id;
+            break;
+        case ESP_GATTC_READ_CHAR_EVT:
+            e.status = param->read.status;
+            e.conn_id = param->read.conn_id;
+            e.handle = param->read.handle;
+            e.length = param->read.value_len;
+            if (e.length == sizeof(e.value)) memcpy(e.value, param->read.value, sizeof(e.value));
+            break;
+        case ESP_GATTC_CLOSE_EVT:
+            e.conn_id = param->close.conn_id;
+            break;
+        case ESP_GATTC_DISCONNECT_EVT:
+            e.conn_id = param->disconnect.conn_id;
+            break;
+        default:
+            return;
+        }
+        if (s_country_events && xQueueSend(s_country_events, &e, 0) != pdTRUE) {
+            ESP_LOGE(TAG, "HID country event queue full");
+        }
+        return;
+    }
     switch (event) {
     case ESP_GATTC_CONNECT_EVT: {
         auto *c = &param->connect;
@@ -2300,6 +2501,17 @@ static void ble_init_task(void *arg)
         }
     }
 
+    s_country_events = xQueueCreate(8, sizeof(CountryGattEvent));
+    s_country_mutex = xSemaphoreCreateMutex();
+    if (!s_country_events || !s_country_mutex) {
+        ESP_LOGE(TAG, "Cannot create HID country event queue or mutex");
+    } else {
+        esp_err_t country_err = esp_ble_gattc_app_register(COUNTRY_APP_ID);
+        if (country_err != ESP_OK) {
+            ESP_LOGE(TAG, "Cannot register HID country client: %s", esp_err_to_name(country_err));
+        }
+    }
+
     /* Register our GAP callback AFTER HIDH init so it is not
      * overwritten by esp_hidh_init()'s internal registration. */
     esp_err_t gap_err = esp_ble_gap_register_callback(gap_event_handler);
@@ -2562,6 +2774,11 @@ static void ble_bring_up_task(void *arg)
 extern "C" void ble_keyboard_set_callback(kb_event_callback_t callback)
 {
     s_callback = callback;
+}
+
+extern "C" void ble_keyboard_set_country_callback(ble_country_cb_t cb)
+{
+    s_country_cb = cb;
 }
 
 extern "C" void ble_keyboard_disable(void)
