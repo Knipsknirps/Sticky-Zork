@@ -50,6 +50,7 @@ jobs:
           name: sticky-lvgl-prototype
           path: |
             .pio/build/sticky-lvgl/firmware.bin
+            .pio/build/sticky-lvgl/firmware.elf
             .pio/build/sticky-lvgl/LVGL-LICENSE
             .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
             .pio/build/sticky-lvgl/DRAFTLING-BLE-LICENSE
