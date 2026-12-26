@@ -72,6 +72,7 @@ void sim_pointer(int x, int y, int down)
 
 const uint8_t *sim_frame() { return rgb; }
 const char *sim_text() { return lv_textarea_get_text(ui->input); }
+const char *sim_bluetooth_status() { return lv_label_get_text(ui->bluetooth_status); }
 int sim_hidden() { return lv_obj_has_flag(ui->keyboard, LV_OBJ_FLAG_HIDDEN); }
 int sim_mode() { return lv_keyboard_get_mode(ui->keyboard); }
 unsigned sim_ready_events() { return ready_events; }
@@ -88,7 +89,10 @@ int sim_confirm_hidden()
 
 void sim_rect(int object, int *out)
 {
-    lv_obj_t *obj = object == 0 ? ui->keyboard : object == 1 ? ui->toggle : ui->toggle_label;
+    lv_obj_t *obj = object == 0 ? ui->keyboard :
+                    object == 1 ? ui->toggle :
+                    object == 2 ? ui->toggle_label :
+                    object == 3 ? ui->bluetooth_scan : ui->bluetooth_status;
     lv_area_t area;
     lv_obj_get_coords(obj, &area);
     out[0] = area.x1;

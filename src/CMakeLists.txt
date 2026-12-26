@@ -1,7 +1,7 @@
 set(sticky_requirements adventure_ui bocfel seeed_epaper gt911 esp_driver_gpio
     esp_driver_spi esp_driver_i2c fatfs sdmmc esp_timer esp_driver_uart)
 if(SDKCONFIG MATCHES "sdkconfig\\.sticky-lvgl$")
-    list(APPEND sticky_requirements lvgl)
+    list(APPEND sticky_requirements lvgl ble_keyboard bt esp_hid nvs_flash)
 endif()
 
 idf_component_register(

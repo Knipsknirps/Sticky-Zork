@@ -10,6 +10,7 @@ class KeyboardSimulatorTest(unittest.TestCase):
         library = pathlib.Path(__file__).parent / "build" / LIBRARY_NAME
         sim = load_library(library.resolve())
         sim.sim_text.restype = ctypes.c_char_p
+        sim.sim_bluetooth_status.restype = ctypes.c_char_p
         sim.sim_hidden.restype = ctypes.c_int
         sim.sim_mode.restype = ctypes.c_int
         sim.sim_ready_events.restype = ctypes.c_uint
@@ -18,16 +19,20 @@ class KeyboardSimulatorTest(unittest.TestCase):
         sim.sim_step(50)
 
         rectangles = []
-        for obj in (0, 1):
+        for obj in (0, 1, 3, 4):
             rect = (ctypes.c_int * 4)()
             sim.sim_rect(obj, rect)
             rectangles.append(list(rect))
-        keyboard, toggle = rectangles
+        keyboard, toggle, scan, bluetooth_status = rectangles
         self.assertEqual(keyboard, [10, 170, 609, 459])
         self.assertTrue(sim.sim_confirm_hidden())
         self.assertGreater(toggle[0], keyboard[2])
         self.assertLess(toggle[2], WIDTH)
         self.assertLess(toggle[3], HEIGHT)
+        self.assertEqual(scan, [630, 14, 779, 63])
+        self.assertGreaterEqual(bluetooth_status[0], scan[0])
+        self.assertGreater(bluetooth_status[1], scan[3])
+        self.assertEqual(sim.sim_bluetooth_status(), b"Bluetooth off")
         frame = ctypes.string_at(sim.sim_frame(), WIDTH * HEIGHT * 3)
         self.assertIn(b"\x00\x00\x00", frame)
         self.assertIn(b"\xff\xff\xff", frame)

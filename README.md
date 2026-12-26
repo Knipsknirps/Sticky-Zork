@@ -51,6 +51,17 @@ button can show it again. The Enter key submits a one-line command
 In this keyboard-only prototype, the ready event is tested but is not yet
 connected to a game.
 
+The **BLE Scan** button starts BLE only when explicitly tapped. The
+prototype then scans for a BLE HID keyboard and supports US-QWERTY key input,
+Shift, punctuation, left/right arrows, Backspace and Enter in the command field.
+Other keyboard layouts, including German QWERTZ, are not yet supported. The UI updates
+connection and pairing status; bonds are stored in NVS for reconnects. This
+uses Draftling's MIT-licensed BLE keyboard host component, adapted from
+[clackups/draftling at `99309e2`](https://github.com/clackups/draftling/tree/99309e2bfa803a99d58c453ea345e3c250abc59f/firmware/components/ble_keyboard).
+Draftling's complete firmware requires ESP-IDF 6.1; Sticky-Zork remains on its
+device-tested ESP-IDF 5.4.1 and uses its bundled `esp_hid` host. BLE pairing,
+reconnection and key entry still require testing with a physical keyboard.
+
 Build the app image with:
 
 ```sh
@@ -70,8 +81,8 @@ Launcher app slot. It is not a full flash image and must not be written at
 The native simulator runs the **same LVGL keyboard screen code** as the hardware
 prototype. It opens an 800 × 480 black-and-white window; use the mouse or a host
 touchscreen to operate it. This is a keyboard experiment, not the game.
-It does not emulate ESP32, GT911, E-Ink refresh timing, ghosting or other device
-hardware. Hardware validation is still required.
+It does not emulate ESP32, BLE pairing/input, GT911, E-Ink refresh timing,
+ghosting or other device hardware. Hardware validation is still required.
 
 On macOS or Linux, install Git, CMake 3.20 or newer, a C/C++ compiler and
 Python 3 with Tkinter. Then run:

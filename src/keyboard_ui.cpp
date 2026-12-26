@@ -65,8 +65,22 @@ KeyboardUi *create_keyboard_ui()
     lv_obj_set_pos(title, 20, 12);
 
     lv_obj_t *intro = lv_label_create(screen);
-    lv_label_set_text(intro, "Tap text to move cursor. Keyboard icon closes; Enter submits.");
+    lv_label_set_text(intro, "Tap text to move cursor. Enter submits.");
     lv_obj_set_pos(intro, 20, 46);
+
+    ui.bluetooth_scan = lv_button_create(screen);
+    lv_obj_set_pos(ui.bluetooth_scan, 630, 14);
+    lv_obj_set_size(ui.bluetooth_scan, 150, 50);
+    lv_obj_t *scan_label = lv_label_create(ui.bluetooth_scan);
+    lv_label_set_text(scan_label, "BLE SCAN");
+    lv_obj_set_style_text_font(scan_label, &lv_font_montserrat_16, 0);
+    lv_obj_center(scan_label);
+
+    ui.bluetooth_status = lv_label_create(screen);
+    lv_obj_set_pos(ui.bluetooth_status, 630, 70);
+    lv_obj_set_size(ui.bluetooth_status, 155, 310);
+    lv_obj_set_style_text_font(ui.bluetooth_status, &lv_font_montserrat_16, 0);
+    lv_label_set_text(ui.bluetooth_status, "Bluetooth off");
 
     ui.input = lv_textarea_create(screen);
     lv_obj_set_pos(ui.input, 15, 80);

@@ -2,18 +2,23 @@
 
 #include "lvgl_prototype.h"
 
+#include <cstdio>
 #include <cstring>
 
 #include "diagnostic_geometry.h"
+#include "ble_keymap.h"
+#include "ble_keyboard.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "gt911.h"
 #include "keyboard_ui.h"
 #include "lvgl.h"
+#include "nvs_flash.h"
 #include "rgb565_mono.h"
 
 namespace {
@@ -31,6 +36,147 @@ uint8_t *refresh_image;
 SemaphoreHandle_t image_lock;
 TaskHandle_t refresh_task;
 bool touch_error_reported;
+KeyboardUi *keyboard_ui;
+QueueHandle_t ble_event_queue;
+bool ble_passkey_visible;
+
+enum class BleUiEventType : uint8_t { Key, Status, Connection, Passkey };
+struct BleUiEvent {
+    BleUiEventType type;
+    kb_event_t key;
+    bool connected;
+    uint32_t passkey;
+    char status[96];
+};
+
+void enqueue_ble_event(const BleUiEvent &event)
+{
+    if (xQueueSend(ble_event_queue, &event, 0) != pdTRUE) {
+        ESP_LOGE(tag, "Bluetooth UI event queue full; input event dropped");
+    }
+}
+
+void on_ble_key(const kb_event_t *key)
+{
+    BleUiEvent event = {};
+    event.type = BleUiEventType::Key;
+    event.key = *key;
+    enqueue_ble_event(event);
+}
+
+void on_ble_status(const char *status)
+{
+    BleUiEvent event = {};
+    event.type = BleUiEventType::Status;
+    std::snprintf(event.status, sizeof(event.status), "%s", status);
+    enqueue_ble_event(event);
+}
+
+void on_ble_connection(bool connected)
+{
+    BleUiEvent event = {};
+    event.type = BleUiEventType::Connection;
+    event.connected = connected;
+    enqueue_ble_event(event);
+}
+
+void on_ble_passkey(uint32_t passkey)
+{
+    BleUiEvent event = {};
+    event.type = BleUiEventType::Passkey;
+    event.passkey = passkey;
+    enqueue_ble_event(event);
+}
+
+void request_ble_scan(lv_event_t *)
+{
+    ESP_LOGI(tag, "Bluetooth keyboard scan requested");
+    ble_keyboard_enable();
+}
+
+void apply_ble_key(const kb_event_t &key)
+{
+    const BleKeyTranslation translated = translate_ble_key(key);
+    switch (translated.action) {
+    case BleKeyAction::Character:
+        lv_textarea_add_char(keyboard_ui->input, translated.character);
+        break;
+    case BleKeyAction::Backspace:
+        lv_textarea_delete_char(keyboard_ui->input);
+        break;
+    case BleKeyAction::Enter:
+        lv_obj_send_event(keyboard_ui->input, LV_EVENT_READY, nullptr);
+        break;
+    case BleKeyAction::Left:
+        lv_textarea_cursor_left(keyboard_ui->input);
+        break;
+    case BleKeyAction::Right:
+        lv_textarea_cursor_right(keyboard_ui->input);
+        break;
+    case BleKeyAction::None:
+        break;
+    }
+}
+
+void process_ble_events()
+{
+    if (!ble_event_queue) {
+        return;
+    }
+    BleUiEvent event = {};
+    while (xQueueReceive(ble_event_queue, &event, 0) == pdTRUE) {
+        switch (event.type) {
+        case BleUiEventType::Key:
+            apply_ble_key(event.key);
+            break;
+        case BleUiEventType::Status:
+            if (!ble_passkey_visible) {
+                lv_label_set_text(keyboard_ui->bluetooth_status, event.status);
+            }
+            break;
+        case BleUiEventType::Connection:
+            if (!ble_passkey_visible) {
+                lv_label_set_text(keyboard_ui->bluetooth_status,
+                                  event.connected ? "Keyboard connected" : "Keyboard disconnected");
+            }
+            break;
+        case BleUiEventType::Passkey:
+            if (event.passkey == BLE_PASSKEY_DISMISS) {
+                ble_passkey_visible = false;
+                lv_label_set_text(keyboard_ui->bluetooth_status, "Pairing ended");
+            } else {
+                ble_passkey_visible = true;
+                lv_label_set_text_fmt(keyboard_ui->bluetooth_status,
+                                      "Pair code:\n%06lu\nType + Enter",
+                                      static_cast<unsigned long>(event.passkey));
+            }
+            break;
+        }
+    }
+}
+
+void init_ble_keyboard()
+{
+    esp_err_t error = nvs_flash_init();
+    if (error != ESP_OK) {
+        ESP_LOGE(tag, "Bluetooth bond storage unavailable: %s", esp_err_to_name(error));
+        lv_label_set_text(keyboard_ui->bluetooth_status, "Bluetooth storage unavailable");
+        lv_obj_add_state(keyboard_ui->bluetooth_scan, LV_STATE_DISABLED);
+        return;
+    }
+    ble_event_queue = xQueueCreate(32, sizeof(BleUiEvent));
+    if (!ble_event_queue) {
+        ESP_LOGE(tag, "Cannot create Bluetooth event queue");
+        lv_label_set_text(keyboard_ui->bluetooth_status, "Bluetooth input unavailable");
+        lv_obj_add_state(keyboard_ui->bluetooth_scan, LV_STATE_DISABLED);
+        return;
+    }
+    ble_keyboard_set_callback(on_ble_key);
+    ble_keyboard_set_status_text_callback(on_ble_status);
+    ble_keyboard_set_connect_callback(on_ble_connection);
+    ble_keyboard_set_passkey_callback(on_ble_passkey);
+    ble_keyboard_init_idle();
+}
 
 uint32_t tick_ms()
 {
@@ -144,9 +290,13 @@ esp_err_t run_lvgl_prototype(seeed_epaper_panel_handle_t panel, GT911 &touch)
     }
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(input, read_touch);
-    create_keyboard_ui();
+    keyboard_ui = create_keyboard_ui();
+    init_ble_keyboard();
+    lv_obj_add_event_cb(keyboard_ui->bluetooth_scan, request_ble_scan,
+                        LV_EVENT_CLICKED, nullptr);
     ESP_LOGI(tag, "LVGL keyboard test ready");
     while (true) {
+        process_ble_events();
         lv_timer_handler();
         vTaskDelay(pdMS_TO_TICKS(20));
     }

@@ -42,6 +42,7 @@ jobs:
           IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-lvgl.defaults' pio run -e sticky-lvgl
           cp third_party/lvgl-LICENSE .pio/build/sticky-lvgl/LVGL-LICENSE
           cp third_party/sticky-bunny-LICENSE .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
+          cp third_party/draftling-LICENSE .pio/build/sticky-lvgl/DRAFTLING-BLE-LICENSE
       - name: Upload LVGL keyboard prototype app
         uses: actions/upload-artifact@v6
         with:
@@ -50,6 +51,7 @@ jobs:
             .pio/build/sticky-lvgl/firmware.bin
             .pio/build/sticky-lvgl/LVGL-LICENSE
             .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
+            .pio/build/sticky-lvgl/DRAFTLING-BLE-LICENSE
           include-hidden-files: true
           if-no-files-found: error
 
@@ -85,6 +87,10 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src/graphics \
             tests/rgb565_mono_test.cpp -o /tmp/sticky-zork-rgb565-tests
           /tmp/sticky-zork-rgb565-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I src -I components/ble_keyboard/include \
+            tests/ble_keymap_test.cpp -o /tmp/sticky-zork-ble-keymap-tests
+          /tmp/sticky-zork-ble-keymap-tests
           c++ -std=c++17 -O1 -DZTERP_NO_CURSES -Dmain=bocfel_main \
             $(find components/bocfel -maxdepth 1 -name '*.cpp' ! -name glkstart.cpp | sort) \
             tests/bocfel_host_main.cpp -o /tmp/sticky-zork-bocfel
