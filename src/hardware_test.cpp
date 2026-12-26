@@ -27,6 +27,7 @@
 #endif
 #ifdef STICKY_TOUCH_GAME
 #include "game_runtime.h"
+#include "heap_diagnostics.h"
 #endif
 #include "panel_image.h"
 #include "sdmmc_cmd.h"
@@ -82,6 +83,9 @@ esp_err_t init_display()
     detect.mode = GPIO_MODE_INPUT;
     detect.pull_up_en = GPIO_PULLUP_ENABLE;
     ESP_RETURN_ON_ERROR(gpio_config(&detect), tag, "SD detect");
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("after display GPIO setup")) return ESP_FAIL;
+#endif
     esp_err_t error = gpio_install_isr_service(0);
     if (error != ESP_OK && error != ESP_ERR_INVALID_STATE) {
         return error;
@@ -95,6 +99,9 @@ esp_err_t init_display()
     bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
     bus.max_transfer_sz = mono_size;
     ESP_RETURN_ON_ERROR(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO), tag, "SPI2");
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("after display SPI bus")) return ESP_FAIL;
+#endif
 
     spi_device_interface_config_t device = {};
     device.clock_speed_hz = 2000000;
@@ -104,6 +111,9 @@ esp_err_t init_display()
     device.flags = SPI_DEVICE_HALFDUPLEX | SPI_DEVICE_3WIRE | SPI_DEVICE_NO_DUMMY;
     spi_device_handle_t spi = nullptr;
     ESP_RETURN_ON_ERROR(spi_bus_add_device(SPI2_HOST, &device, &spi), tag, "panel SPI");
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("after display SPI device")) return ESP_FAIL;
+#endif
 
     seeed_epaper_panel_config_t config = {};
     config.spi_handle = spi;
@@ -119,6 +129,9 @@ esp_err_t init_display()
     config.mirror_x = true;
     ESP_RETURN_ON_ERROR(seeed_epaper_new_panel(SEEED_EPAPER_PANEL_SSD1677, &config, &panel),
                         tag, "detect display");
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("after panel creation")) return ESP_FAIL;
+#endif
     seeed_epaper_panel_model_t model;
     ESP_RETURN_ON_ERROR(seeed_epaper_panel_get_model(panel, &model), tag, "display model");
     panel_name = model == SEEED_EPAPER_PANEL_SSD2677 ? "SSD2677" : "SSD1677";
@@ -195,9 +208,15 @@ esp_err_t init_touch()
     bus.flags.enable_internal_pullup = 1;
     i2c_master_bus_handle_t handle = nullptr;
     ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus, &handle), tag, "touch I2C");
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("after touch I2C bus")) return ESP_FAIL;
+#endif
     if (!touch.begin(21, 41, width, height, handle)) {
         return ESP_FAIL;
     }
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("after touch controller init")) return ESP_FAIL;
+#endif
     touch.setSensorResolution(480, 800);
     ESP_LOGI(tag, "Touch controller ready at 0x%02x", touch.address());
     return ESP_OK;
@@ -228,6 +247,9 @@ void check_sd()
     config.format_if_mount_failed = false;
     config.max_files = 4;
     esp_err_t result = esp_vfs_fat_sdspi_mount(mount_path, &host, &slot, &config, &card);
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("after SD mount attempt")) return;
+#endif
     if (result != ESP_OK) {
         card = nullptr;
         sd_status = "MOUNT ERROR";
@@ -236,6 +258,9 @@ void check_sd()
     }
     uint64_t total = 0, free = 0;
     result = esp_vfs_fat_info(mount_path, &total, &free);
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("after SD capacity query")) return;
+#endif
     if (result == ESP_OK) {
         sd_status = "FAT MOUNT OK";
         ESP_LOGI(tag, "SD mounted: %llu MB total, %llu MB free",
@@ -267,6 +292,9 @@ esp_err_t init_serial_console()
 
 void run_hardware_test()
 {
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("hardware startup")) return;
+#endif
     gpio_deep_sleep_hold_dis();
     esp_err_t error = output_pin(GPIO_NUM_45, 1);
     if (error == ESP_OK) {
@@ -276,12 +304,18 @@ void run_hardware_test()
         ESP_LOGE(tag, "Power latch: %s", esp_err_to_name(error));
         return;
     }
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("after power latch")) return;
+#endif
     vTaskDelay(pdMS_TO_TICKS(100));
     error = init_display();
     if (error != ESP_OK) {
         ESP_LOGE(tag, "Display initialization failed: %s", esp_err_to_name(error));
         return;
     }
+#ifdef STICKY_TOUCH_GAME
+    if (!check_game_heap("after display initialization")) return;
+#endif
     error = init_touch();
     touch_ready = error == ESP_OK;
     if (!touch_ready) {
@@ -297,7 +331,9 @@ void run_hardware_test()
 #endif
 #ifdef STICKY_TOUCH_GAME
     if (!touch_ready) return;
+    if (!check_game_heap("before SD mount")) return;
     check_sd();
+    if (!check_game_heap("after SD initialization")) return;
     error = run_touch_game(panel, touch, card && std::strcmp(sd_status, "FAT MOUNT OK") == 0);
     ESP_LOGE(tag, "Touch game stopped: %s", esp_err_to_name(error));
     return;
