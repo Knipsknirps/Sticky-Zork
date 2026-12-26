@@ -84,6 +84,33 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  game-qemu-image:
+    needs: lvgl-simulator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: python -m pip install platformio==6.2.0
+      - name: Build game startup image for QEMU only
+        run: |
+          IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-game.defaults;sdkconfig.sticky-game-qemu.defaults' pio run -e sticky-game-qemu
+          grep -q '^CONFIG_SPIRAM_IGNORE_NOTFOUND=y$' sdkconfig.sticky-game-qemu
+          ! grep -q '^CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y$' sdkconfig.sticky-game-qemu
+          grep -q '^CONFIG_HEAP_POISONING_LIGHT=y$' sdkconfig.sticky-game-qemu
+      - name: Upload QEMU-only game image
+        uses: actions/upload-artifact@v6
+        with:
+          name: sticky-game-qemu-only
+          path: |
+            .pio/build/sticky-game-qemu/bootloader.bin
+            .pio/build/sticky-game-qemu/partitions.bin
+            .pio/build/sticky-game-qemu/firmware.bin
+          include-hidden-files: true
+          if-no-files-found: error
+
   mockups:
     runs-on: ubuntu-latest
     steps:
@@ -189,7 +216,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
   simulator:
-    needs: build
+    needs: [build, game-qemu-image]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -199,9 +226,16 @@ jobs:
         with:
           name: sticky-firmware
           path: firmware
+      - name: Download QEMU-only game image
+        uses: actions/download-artifact@v7
+        with:
+          name: sticky-game-qemu-only
+          path: game-qemu
       - name: Test simulator wrapper
         run: python3 -m unittest discover -s simulator -p 'test_*.py'
       - name: Build simulator
         run: docker build -f simulator/Dockerfile -t sticky-zork-simulator .
       - name: Boot the firmware
         run: docker run --rm --network none -v "$PWD/firmware:/firmware:ro" sticky-zork-simulator --flash /firmware/sticky-flash.bin
+      - name: Check game startup heap
+        run: docker run --rm --network none -v "$PWD/game-qemu:/firmware:ro" sticky-zork-simulator --images /firmware --game-heap

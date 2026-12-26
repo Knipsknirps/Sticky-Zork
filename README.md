@@ -308,6 +308,11 @@ For a downloaded artifact, mount the directory containing `sticky-flash.bin` at 
 
 The simulator emulates the ESP32-S3 and a 32 MB SPI flash, but not octal PSRAM. The diagnostic tolerates missing PSRAM at startup in QEMU; the physical display needs it. A patch enables 32 MB flash in the pinned [Espressif QEMU version](https://github.com/espressif/qemu/tree/esp-develop-9.2.2-20261109); the unpatched ESP32-S3 model supports at most 16 MB. The QEMU license and patch are in the container under `/usr/local/share/licenses/qemu/`. Display, touch, microSD, power consumption and other board peripherals are not emulated, so this is not a hardware test.
 
+CI also boots a QEMU-only game image and checks the early internal-heap probes.
+It moves the Bocfel tables into internal RAM and tolerates missing PSRAM, so its
+memory layout differs from the hardware build. Do not install this image on a
+Sticky; it does not test the physical display, touch, SD card, or PSRAM.
+
 Run wrapper tests without Docker:
 
 ```sh
