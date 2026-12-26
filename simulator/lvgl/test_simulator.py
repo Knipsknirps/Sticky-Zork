@@ -12,6 +12,8 @@ class KeyboardSimulatorTest(unittest.TestCase):
         sim.sim_text.restype = ctypes.c_char_p
         sim.sim_hidden.restype = ctypes.c_int
         sim.sim_mode.restype = ctypes.c_int
+        sim.sim_ready_events.restype = ctypes.c_uint
+        sim.sim_confirm_hidden.restype = ctypes.c_int
         sim.sim_rect.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
         sim.sim_step(50)
 
@@ -22,6 +24,7 @@ class KeyboardSimulatorTest(unittest.TestCase):
             rectangles.append(list(rect))
         keyboard, toggle = rectangles
         self.assertEqual(keyboard, [10, 170, 609, 459])
+        self.assertTrue(sim.sim_confirm_hidden())
         self.assertGreater(toggle[0], keyboard[2])
         self.assertLess(toggle[2], WIDTH)
         self.assertLess(toggle[3], HEIGHT)
@@ -37,12 +40,16 @@ class KeyboardSimulatorTest(unittest.TestCase):
 
         tap(90, 205)  # q
         self.assertEqual(sim.sim_text(), b"open chestq")
+        self.assertEqual(sim.sim_ready_events(), 0)
+        tap(550, 280)  # Enter submits the one-line command
+        self.assertEqual(sim.sim_ready_events(), 1)
         tap(30, 275)  # uppercase
         tap(90, 205)  # Q
         self.assertEqual(sim.sim_text(), b"open chestqQ")
         tap(30, 275)  # lowercase
         tap(30, 205)  # numbers and symbols
         self.assertEqual(sim.sim_mode(), 2)
+        self.assertTrue(sim.sim_confirm_hidden())
         tap(60, 205)  # 1
         tap(85, 345)  # @
         self.assertEqual(sim.sim_text(), b"open chestqQ1@")
@@ -54,6 +61,10 @@ class KeyboardSimulatorTest(unittest.TestCase):
         sim.sim_rect(2, label)
         self.assertGreaterEqual(label[0], toggle[0])
         self.assertLessEqual(label[2], toggle[2])
+        tap(705, 425)
+        self.assertFalse(sim.sim_hidden())
+        tap(50, 425)  # X closes the keyboard
+        self.assertTrue(sim.sim_hidden())
         tap(705, 425)
         self.assertFalse(sim.sim_hidden())
         tap(30, 275)  # lowercase

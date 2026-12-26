@@ -45,6 +45,12 @@ cursor, use Backspace, and hide/show the keyboard. Display updates are queued
 and may lag behind touch; partial refresh behavior and ghosting require testing
 on the physical device. No story file is required.
 
+The bottom-left keyboard icon closes the keyboard, and the separate screen
+button can show it again. The Enter key submits a one-line command
+(`LV_EVENT_READY`); the checkmark button is hidden because it duplicated Enter.
+In this keyboard-only prototype, the ready event is tested but is not yet
+connected to a game.
+
 Build the app image with:
 
 ```sh

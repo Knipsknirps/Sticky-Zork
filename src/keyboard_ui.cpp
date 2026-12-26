@@ -2,18 +2,52 @@
 
 #include "keyboard_ui.h"
 
+#include <cstring>
+
 namespace {
 KeyboardUi ui;
 
-void toggle_keyboard(lv_event_t *event)
+uint32_t keyboard_button_count(lv_obj_t *keyboard)
 {
-    auto *state = static_cast<KeyboardUi *>(lv_event_get_user_data(event));
-    if (lv_obj_has_flag(state->keyboard, LV_OBJ_FLAG_HIDDEN)) {
+    const char * const *map = lv_keyboard_get_map_array(keyboard);
+    uint32_t count = 0;
+    for (uint32_t i = 0; map[i][0] != '\0'; ++i) {
+        if (std::strcmp(map[i], "\n") != 0) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void set_keyboard_visible(KeyboardUi *state, bool visible)
+{
+    if (visible) {
         lv_obj_remove_flag(state->keyboard, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(state->toggle_label, "HIDE");
     } else {
         lv_obj_add_flag(state->keyboard, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(state->toggle_label, "KEYBOARD");
+    }
+}
+
+void toggle_keyboard(lv_event_t *event)
+{
+    auto *state = static_cast<KeyboardUi *>(lv_event_get_user_data(event));
+    set_keyboard_visible(state, lv_obj_has_flag(state->keyboard, LV_OBJ_FLAG_HIDDEN));
+}
+
+void close_keyboard(lv_event_t *event)
+{
+    auto *state = static_cast<KeyboardUi *>(lv_event_get_user_data(event));
+    set_keyboard_visible(state, false);
+}
+
+void hide_duplicate_confirm(lv_event_t *event)
+{
+    auto *keyboard = lv_event_get_current_target_obj(event);
+    const uint32_t count = keyboard_button_count(keyboard);
+    if (count > 0) {
+        lv_buttonmatrix_set_button_ctrl(keyboard, count - 1, LV_BUTTONMATRIX_CTRL_HIDDEN);
     }
 }
 }
@@ -30,7 +64,7 @@ KeyboardUi *create_keyboard_ui()
     lv_obj_set_pos(title, 20, 12);
 
     lv_obj_t *intro = lv_label_create(screen);
-    lv_label_set_text(intro, "Touch the text to move the cursor.");
+    lv_label_set_text(intro, "Tap text to move cursor. Keyboard icon closes; Enter submits.");
     lv_obj_set_pos(intro, 20, 46);
 
     ui.input = lv_textarea_create(screen);
@@ -53,6 +87,13 @@ KeyboardUi *create_keyboard_ui()
     lv_obj_set_style_border_width(ui.keyboard, 1, LV_PART_ITEMS);
     lv_obj_set_style_radius(ui.keyboard, 0, LV_PART_ITEMS);
     lv_keyboard_set_textarea(ui.keyboard, ui.input);
+    lv_obj_add_event_cb(ui.keyboard, close_keyboard, LV_EVENT_CANCEL, &ui);
+    lv_obj_add_event_cb(ui.keyboard, hide_duplicate_confirm, LV_EVENT_VALUE_CHANGED, nullptr);
+    const uint32_t button_count = keyboard_button_count(ui.keyboard);
+    if (button_count > 0) {
+        lv_buttonmatrix_set_button_ctrl(
+            ui.keyboard, button_count - 1, LV_BUTTONMATRIX_CTRL_HIDDEN);
+    }
 
     ui.toggle = lv_button_create(screen);
     lv_obj_set_pos(ui.toggle, 630, 400);

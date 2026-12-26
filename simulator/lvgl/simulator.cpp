@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <cstring>
 
 #include "keyboard_ui.h"
 
@@ -9,7 +10,13 @@ uint16_t pixels[width * height];
 uint8_t rgb[width * height * 3];
 lv_point_t pointer;
 bool pressed;
+unsigned ready_events;
 KeyboardUi *ui;
+
+void command_ready(lv_event_t *)
+{
+    ++ready_events;
+}
 
 void flush(lv_display_t *display, const lv_area_t *, uint8_t *)
 {
@@ -46,6 +53,7 @@ int sim_init()
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(input, read_pointer);
     ui = create_keyboard_ui();
+    lv_obj_add_event_cb(ui->input, command_ready, LV_EVENT_READY, nullptr);
     return 1;
 }
 
@@ -66,6 +74,17 @@ const uint8_t *sim_frame() { return rgb; }
 const char *sim_text() { return lv_textarea_get_text(ui->input); }
 int sim_hidden() { return lv_obj_has_flag(ui->keyboard, LV_OBJ_FLAG_HIDDEN); }
 int sim_mode() { return lv_keyboard_get_mode(ui->keyboard); }
+unsigned sim_ready_events() { return ready_events; }
+int sim_confirm_hidden()
+{
+    const char * const *map = lv_keyboard_get_map_array(ui->keyboard);
+    uint32_t count = 0;
+    for (uint32_t i = 0; map[i][0] != '\0'; ++i) {
+        if (std::strcmp(map[i], "\n") != 0) ++count;
+    }
+    return count > 0 && lv_buttonmatrix_has_button_ctrl(
+                            ui->keyboard, count - 1, LV_BUTTONMATRIX_CTRL_HIDDEN);
+}
 
 void sim_rect(int object, int *out)
 {
