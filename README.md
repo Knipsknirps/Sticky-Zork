@@ -1,57 +1,35 @@
 # Sticky-Zork
 
-Sticky-Zork ist ein geplantes ESP-IDF-Projekt für klassische Z-Machine-Textadventures auf dem [Seeed Studio reTerminal Sticky](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html).
+Sticky-Zork is an ESP-IDF project for classic Z-machine text adventures on the [Seeed Studio reTerminal Sticky](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html).
 
-Der erste Schwerpunkt sind **Zork I, Zork II und Zork III**. Die Firmware soll einen Z-Machine-Interpreter mit einer optimierten E-Ink-Oberfläche, Touch-/Tastenbedienung, MicroSD-Unterstützung und dauerhaften Spielständen verbinden.
+The initial focus is **Zork I, II and III**. The intended firmware combines a Z-machine interpreter with an E-Ink interface, touch and hardware-button input, microSD storage, and saved games.
 
-## Projektstatus
+## Project status
 
-Implementiert sind das PlatformIO-/ESP-IDF-Projektgerüst, ein host-testbares UI-Kernmodul und eine **Hardware-Diagnose**. Display, Touch-Koordinaten und FAT-Mount wurden auf einem Sticky getestet. Ein separater, experimenteller Bocfel-Prototyp verwendet vorerst nur die serielle Konsole; die Spieloberfläche auf dem Display und die Touch-Tastatur fehlen noch.
+The project includes a PlatformIO/ESP-IDF foundation, a host-testable UI model, and a hardware diagnostic. Display output, touch coordinates and FAT mounting have been tested on a Sticky. An experimental Bocfel prototype has also run Zork I interactively on the device through a serial terminal. On the host, Zork I save and restore have been tested; save/restore and long sessions still need device testing.
 
-Auf dem Host wurde Zork I mit Bocfel einschließlich Save/Restore getestet. Die ESP32-Portierung und ihre serielle Bedienung sind noch nicht auf Hardware verifiziert; der Prototyp ist keine fertige Spielfirmware.
+The on-device game interface, touch keyboard, story picker and game menu described below are **planned**, not yet implemented.
 
-## Zielarchitektur
+## Planned interface
 
-1. **ESP-IDF-/PlatformIO-Basis**
-   - Firmware für den ESP32-S3 des reTerminal Sticky
-   - Unterstützung für die bekannten E-Ink-Revisionen
-   - Touch, seitliche Tasten, Deep Sleep und gemeinsame Display/MicroSD-SPI-Anbindung
+The game screen uses the existing 800 × 480 landscape orientation. A reading view reserves most of the display for the transcript, with a persistent directional pad and Up/Down movement buttons. A touch keyboard can be shown or hidden; when shown, the transcript viewport becomes smaller rather than being covered, and the transcript remains available.
 
-2. **Z-Machine-Interpreter als eigene Komponente**
-   - [Bocfel](https://github.com/erkyrath/bocfel) ist der bevorzugte Kandidat für einen frühen Prototyp
-   - C++14 und MIT-Lizenz machen die Integration gegenüber GPL-lizenzierten Alternativen einfacher
-   - Das upstream stdio-/Glk-I/O wird durch einen Sticky-spezifischen Host-Adapter ersetzt
+The upper hardware page button scrolls back through the transcript; the lower one scrolls toward the latest output. There are no separate on-screen transcript scrolling buttons. The game menu provides **Save**, **Load**, **Help** and **Quit**. A start screen allows the player to choose a `.z3` story file from microSD. Interface labels and project documentation are in English.
 
-3. **Kleine Textoberfläche**
-   - Seitenweise Textausgabe mit Scrollverlauf
-   - Eingabezeile für Zork-Befehle
-   - Touch-Tastatur oder bestehende Hardwareeingaben
-   - Spielauswahl für Zork I bis III
+Concept mockups (800 × 480 monochrome BMP): [reading](docs/mockups/01-reading.bmp), [keyboard](docs/mockups/02-keyboard.bmp), [menu](docs/mockups/03-menu.bmp), and [story selection](docs/mockups/04-story-selection.bmp). The story names shown are examples, not bundled files.
 
-4. **Permanente Speicherung auf MicroSD**
-   - `.z3`-Storydateien unter `SD:/games/`
-   - Quetzal-kompatible Save-Zustände für Spielsitzungen
-   - Eigener Save-Slot je Spiel
-   - Sichtbare Fehlerbehandlung bei fehlender Karte, beschädigtem Save oder vollem Speicher
+## Architecture and roadmap
 
-5. **Gebündelte E-Ink-Aktualisierung**
-   - Ausgabe nicht nach jedem einzelnen Zeichen neu zeichnen
-   - Textseiten zunächst im Speicher aufbauen
-   - Partial Updates für Eingabe und begrenzte Änderungen verwenden
-   - Periodische Full Refreshes für stabile Lesbarkeit einplanen
+1. ESP-IDF/PlatformIO foundation and hardware diagnostic, including the shared display/microSD SPI bus.
+2. [Bocfel](https://github.com/erkyrath/bocfel) as a separate interpreter component, with a Sticky-specific I/O adapter.
+3. Landscape reading view, touch keyboard, hardware-button scrolling, game menu and story selection.
+4. MicroSD story loading and Quetzal-compatible save/restore, with visible errors for missing cards, invalid saves or full storage.
+5. Batch E-Ink updates instead of refreshing for each character; use partial updates where suitable and periodic full refreshes.
+6. Validate Zork I, including save/restore and long sessions, then extend testing to Zork II and III.
 
-## Implementierungsreihenfolge
+## Building and testing
 
-1. ESP-IDF/PlatformIO-Gerüst und Hardware-Smoke-Test
-2. Bocfel-Portierung mit isolierter I/O-Komponente
-3. Textausgabe, Eingabe, Verlauf und Spielauswahl
-4. MicroSD-Storyladung und Save/Restore
-5. Zork I: Parser, Ausgabe, Save/Restore und lange Sitzung testen
-6. Zork II und Zork III mit derselben Interpreter- und Speicherbasis
-
-### Host-Test des UI-Kerns
-
-Mit einem C++17-Compiler lassen sich die UI-Kern- und Storykatalogtests ohne Sticky-Hardware ausführen:
+### Host UI test
 
 ```sh
 c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
@@ -63,119 +41,95 @@ c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
 /tmp/sticky-zork-ui-tests
 ```
 
-### Firmware bauen
+### Firmware build
 
-Mit installiertem PlatformIO Core lässt sich das ESP-IDF-Projekt bauen; die benötigte Sticky-Boarddefinition liegt im Repository:
+Install PlatformIO Core, then build the diagnostic:
 
 ```sh
 pio run -e sticky
 ```
 
-Der separate Interpreter-Prototyp wird mit `SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-serial.defaults' pio run -e sticky-serial` gebaut. Er benötigt das Octal-PSRAM des Sticky und verändert die Hardwarediagnose nicht.
+Build the separate serial interpreter prototype with:
 
-Der GitHub-Actions-Workflow `Firmware` baut und prüft beide Varianten. Das Artefakt `sticky-firmware` enthält das Diagnoseabbild `sticky-flash.bin`; `sticky-serial-prototype` enthält ausschließlich die einzelne App `firmware.bin`. Nur die Diagnosevariante wird im Simulator gestartet. Der serielle Prototyp verwendet externes PSRAM, das QEMU nicht nachbildet; Simulatorläufe bestätigen daher weder seine Ausführung noch eine Spielsitzung.
+```sh
+SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-serial.defaults' pio run -e sticky-serial
+```
 
-### Experimenteller Bocfel-Prototyp
+The serial prototype requires the Sticky's octal PSRAM. The `Firmware` GitHub Actions workflow builds both variants. The `sticky-firmware` artifact contains the full diagnostic image `sticky-flash.bin`; `sticky-serial-prototype` contains only the app image `firmware.bin`. Only the diagnostic is booted in the simulator: QEMU does not emulate the octal PSRAM needed by the serial prototype.
 
-Eine eigene Zork-I-Datei als `games/zork1.z3` auf einer FAT-formatierten MicroSD bereitstellen; Storydateien sind nicht enthalten. Die **serielle Einzel-App `firmware.bin` darf nicht direkt an Adresse `0x0` installiert werden**. Sie ist für einen separaten Launcher-App-Slot vorgesehen und setzt voraus, dass Bootloader, Partitionstabelle und Launcher erhalten bleiben. Die serielle Variante über denselben UART0-Anschluss wie die Startmeldungen mit einem Terminal bei 115200 Baud und Zeilenende CR bedienen. Die Spielausgabe und Befehle laufen nur über das Terminal, nicht über Display und Touch. Das Display zeigt den Prototypstatus und den SD-Mount. Die Karte muss beim Start bereits eingelegt sein.
+### Experimental serial Bocfel prototype
 
-Dies ist ein **ungetesteter Geräteprototyp**: Eingabe, Dateizugriff und längere Laufzeit auf dem Sticky müssen noch geprüft werden. Der generische Bocfel-Dateidialog erwartet bei Save/Restore einen vollständigen Pfad, zum Beispiel `/sdcard/zork1.sav`; vorhandene Dateien können dabei überschrieben werden. Nur eine gesicherte Testkarte verwenden. Die Touchdiagnose bleibt über das normale `sticky`-Abbild verfügbar.
+Place a legally obtained Zork I story file at `games/zork1.z3` on a FAT-formatted microSD card; story files are not included. Insert the card before starting the firmware. Install the serial `firmware.bin` in a separate Launcher app slot; **do not flash this app-only image at `0x0`**. The Launcher, bootloader and partition table must remain intact.
 
-Für einen Hosttest kann `STICKY_ZORK_TEST_STORY` auf eine eigene `zork1.z3` zeigen. Der optionale Test führt dann eine kurze Interaktion sowie Save/Restore mit einer temporären Datei aus. Ohne diese Variable prüft der Test nur Interpreterstart und Fehlerbehandlung.
+Use the same UART0 connection as the boot log, at 115200 baud with CR line endings. For example, on Linux:
 
-### Hardwarediagnose flashen und testen
+```sh
+picocom -b 115200 --echo --flow n /dev/ttyACM0
+```
 
-**Achtung:** `sticky-flash.bin` ist ein vollständiges 32-MB-Abbild. Beim Flashen werden die bisherige Firmware und sämtliche Daten im internen Flash überschrieben, einschließlich NVS und anderer Partitionen. Vorher sichern, was erhalten bleiben soll. Es ist eine experimentelle Diagnose, kein spielbares Zork.
+Replace the device path as needed. Exit picocom with Ctrl+A, then Ctrl+X. Game output and commands use the serial terminal, not the display or touch screen. The display shows prototype and microSD status.
 
-Nach einem erfolgreichen Workflow das Artefakt `sticky-firmware` herunterladen und entpacken. Mit installiertem `esptool` und dem richtigen seriellen Port:
+The generic Bocfel save/restore prompt requires a full path such as `/sdcard/zork1.sav` and can overwrite an existing file. Use a backed-up test card. Serial interaction with Zork I has been confirmed on one Sticky; device save/restore and extended sessions remain unverified. The normal `sticky` image retains the touch diagnostic.
+
+The optional host smoke test accepts an existing `zork1.z3` through `STICKY_ZORK_TEST_STORY`; it runs a short interaction and save/restore using a temporary file. Without this variable it checks interpreter startup and missing-file handling only.
+
+### Flashing and testing the hardware diagnostic
+
+**Warning:** `sticky-flash.bin` is a complete 32 MB image. Flashing it overwrites the existing firmware and all internal flash data, including NVS and other partitions. Back up anything needed first. Flashing at `0x0` with esptool also overwrites an installed Launcher; follow the Launcher's installation procedure and partition layout if you want to keep it. This image is an experimental diagnostic, not a playable Zork build.
+
+Download and extract `sticky-firmware` from a successful workflow. With esptool installed and the correct serial port:
 
 ```sh
 esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 460800 \
   write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x0 sticky-flash.bin
 ```
 
-Port bei Bedarf anpassen. Falls der Upload nicht startet, den Sticky entsprechend der Seeed-Anleitung in den Download-Modus versetzen. Eine einzelne `firmware.bin` ist **nicht** dieses vollständige Abbild.
+Adjust the port if necessary. If upload does not start, use Seeed's instructions to enter download mode. The individual `firmware.bin` is **not** the complete image.
 
-Nach Neustart sollte das Display `STICKY HARDWARE TEST`, den erkannten Displaycontroller, den Touch- und den MicroSD-Status anzeigen. `TOUCH: READY` bestätigt zunächst nur, dass der Controller auf I2C antwortet. Bildschirm berühren und nach dem Refresh prüfen, ob Koordinaten und ein Kreis erscheinen. Eine FAT-formatierte MicroSD einlegen: `FAT MOUNT OK` bedeutet, dass das Dateisystem eingehängt und die Kapazität abgefragt wurde. `NO CARD` oder `MOUNT ERROR` zeigt einen Fehler beziehungsweise eine fehlende Karte. Zusätzliche Meldungen und die Kapazität erscheinen seriell mit 115200 Baud.
+After startup, the display should show `STICKY HARDWARE TEST`, the detected display controller, and touch and microSD status. `TOUCH: READY` initially confirms only that the controller responds over I2C. A touch should produce coordinates and a circle after an E-Ink refresh. `FAT MOUNT OK` means the card was mounted and its capacity queried; `NO CARD` and `MOUNT ERROR` indicate a missing card or error. Additional messages and card capacity are available on the serial console at 115200 baud.
 
-Die Diagnose formatiert keine Karte und schreibt selbst keine Dateien; das FAT-Dateisystem wird allerdings nicht ausdrücklich schreibgeschützt eingehängt. Für den ersten Test daher eine gesicherte Testkarte verwenden. Display-Refresh kann mehrere Sekunden dauern; in dieser Zeit werden keine Berührungen ausgewertet. Fehler beim Displaystart erscheinen nur seriell.
+The diagnostic does not format the card or intentionally write files, but it does not explicitly mount FAT read-only. Use a backed-up test card. Refreshes can take several seconds, during which touches are not processed. Display initialization errors are reported only on the serial console. An E-Ink image remains visible after reset and does not by itself prove the diagnostic is still running.
 
-Bei Verwendung eines installierten Launchers dessen Installationsverfahren und Partitionslayout beachten: Das Schreiben des vollständigen Flash-Abbilds an Adresse `0x0` per esptool überschreibt auch den Launcher. Ein E-Ink-Bild bleibt nach einem Reset sichtbar und belegt allein nicht, dass die Diagnose noch läuft.
-
-Zum lokalen Erzeugen desselben Abbilds nach dem Build:
+To create the complete diagnostic image locally after building:
 
 ```sh
 python3 simulator/merge.py .pio/build/sticky .pio/build/sticky/sticky-flash.bin
 ```
 
-### ESP32-S3-Simulator
+### ESP32-S3 simulator
 
-Der Simulator startet das vollständige Flash-Abbild in Espressifs QEMU-Variante und prüft die serielle Startausgabe. Voraussetzung ist Docker. Das Abbild muss zuvor wie oben erzeugt oder aus dem GitHub-Actions-Artefakt heruntergeladen werden.
+The simulator boots the complete diagnostic flash image in Espressif's QEMU fork and checks serial startup output. Docker and a previously built or downloaded image are required:
 
 ```sh
 docker build -f simulator/Dockerfile -t sticky-zork-simulator .
 docker run --rm -v "$(pwd)/.pio/build/sticky:/firmware:ro" sticky-zork-simulator --flash /firmware/sticky-flash.bin
 ```
 
-Beim Download des Artefakts stattdessen das Verzeichnis mit `sticky-flash.bin` auf `/firmware` einbinden. QEMU erhält eine temporäre Kopie; die Eingabedatei wird nicht verändert. Ohne `--flash` erstellt der Simulator weiterhin temporär ein Abbild aus den drei Einzeldateien.
+For a downloaded artifact, mount the directory containing `sticky-flash.bin` at `/firmware`. QEMU uses a temporary copy. Without `--flash`, the wrapper instead combines the three individual images temporarily.
 
-QEMU emuliert hier den ESP32-S3 und ein 32-MB-SPI-Flashmodell, aber nicht das verwendete Octal-PSRAM. Die Firmware toleriert das fehlende PSRAM beim Start im Simulator; auf dem Gerät benötigt die Anzeige den externen Speicher und meldet dessen Fehlen seriell. Das Flashmodell wird durch einen kleinen Patch auf der festgelegten [Espressif-QEMU-Version](https://github.com/espressif/qemu/tree/esp-develop-9.2.2-20261109) aktiviert; der ungepatchte Emulator unterstützt für den ESP32-S3 nur bis zu 16 MB Flash. Die QEMU-Lizenz und der Patch liegen im Container unter `/usr/local/share/licenses/qemu/`. Der Simulator bildet weder das Sticky-E-Ink-Display noch Touch, MicroSD, Energieverbrauch oder andere Board-Peripherie nach und ersetzt keinen Hardwaretest.
+The simulator emulates the ESP32-S3 and a 32 MB SPI flash, but not octal PSRAM. The diagnostic tolerates missing PSRAM at startup in QEMU; the physical display needs it. A patch enables 32 MB flash in the pinned [Espressif QEMU version](https://github.com/espressif/qemu/tree/esp-develop-9.2.2-20261109); the unpatched ESP32-S3 model supports at most 16 MB. The QEMU license and patch are in the container under `/usr/local/share/licenses/qemu/`. Display, touch, microSD, power consumption and other board peripherals are not emulated, so this is not a hardware test.
 
-Die Tests des Simulator-Wrappers laufen ohne Docker:
+Run wrapper tests without Docker:
 
 ```sh
 python3 -m unittest discover -s simulator -p 'test_*.py'
 ```
 
-## Geeignete bestehende Projekte
+## Related projects
 
-### reTerminal Sticky
+- [reTerminal Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny): MIT-licensed ESP-IDF 5.4.1/PlatformIO reference for SSD1677/SSD2677 displays, touch, microSD, RTC and sleep.
+- [reTerminal Sticky InkSalah](https://github.com/limengdu/reTerminal_Sticky_InkSalah): MIT-licensed ESP-IDF examples for offline operation and native E-Ink.
+- [Bocfel](https://github.com/erkyrath/bocfel): MIT-licensed C++14 Z-machine interpreter, used for the current prototype.
+- [Frotz](https://github.com/curiousdannii/frotz): established C Z-machine interpreter, licensed under GPL-2.0.
 
-- [reTerminal Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny)
-  - MIT-Lizenz
-  - ESP-IDF 5.4.1 und PlatformIO
-  - Referenz für Display-Revisionen `SSD1677`/`SSD2677`, Touch, MicroSD, RTC und Sleep
-- [reTerminal Sticky InkSalah](https://github.com/limengdu/reTerminal_Sticky_InkSalah)
-  - MIT-Lizenz
-  - Weitere ESP-IDF-Beispiele für Offline-Betrieb und native E-Ink-Anbindung
+## Zork story files
 
-### Z-Machine-Interpreter
+Historical source collections exist for [Zork I](https://github.com/historicalsource/zork1), [Zork II](https://github.com/historicalsource/zork2), and [Zork III](https://github.com/historicalsource/zork3). Their respective `COMPILED` directories contain `zork1.z3`, `zork2.z3`, and `zork3.z3`.
 
-- [Bocfel](https://github.com/erkyrath/bocfel)
-  - C++14
-  - MIT-Lizenz
-  - Naheliegender Kandidat für den frühen Prototyp
-  - Benötigt einen eigenen I/O-/Datei-/UI-Adapter für ESP32-S3 und ePaper
-- [Frotz](https://github.com/curiousdannii/frotz)
-  - etablierter C-Z-Machine-Interpreter
-  - GPL-2.0-Lizenz
-  - Alternative, wenn eine GPL-konforme Verteilung gewünscht ist
+The repositories identify their collections as MIT-licensed. Do not assume that this alone establishes all usage, trademark, or distribution rights for the game contents. Confirm permission with the rights holders or repository publishers before redistributing story files.
 
-Kein in dieser Recherche gefundener Open-Source-Port integriert Bocfel oder Frotz bereits gezielt mit dem reTerminal Sticky. Eine direkte Wiederverwendung fertiger Hardware-UI-Dateien ist daher nicht zu erwarten.
+## Attribution
 
-## Zork-I-bis-III-Storydateien
-
-Für Zork I bis III existieren historische Quellcode-Sammlungen:
-
-- [Zork I](https://github.com/historicalsource/zork1)
-- [Zork II](https://github.com/historicalsource/zork2)
-- [Zork III](https://github.com/historicalsource/zork3)
-
-Die Repositories kennzeichnen die Sammlung als MIT-lizenziert. Die jeweiligen `COMPILED`-Verzeichnisse enthalten `.z3`-Storydateien:
-
-- Zork I: `COMPILED/zork1.z3`
-- Zork II: `COMPILED/zork2.z3`
-- Zork III: `COMPILED/zork3.z3`
-
-Die MIT-Lizenz und das gemeinsame Repository-Dokument sollten nicht ungeprüft als vollständige Nutzungs-, Marken- oder Vertriebsfreigabe für alle Inhalte der Spiele interpretiert werden. Vor einer Veröffentlichung oder Redistribution sollten Rechteinhaber oder Repository-Herausgeber die erlaubte Verwendung der Storydateien bestätigen.
-
-## Rechte und Attribution
-
-Die Integration fremder Quelltexte ist nur nach Prüfung der jeweiligen Lizenz vorgesehen:
-
-- Sticky-Firmware-Beispiele: Lizenzangaben des jeweiligen Projekts übernehmen.
-- Die Boarddefinition, Display- und Touch-Treiber, Logging-Header sowie Canvas und Schrift stammen aus [reTerminal Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny/tree/084ad9c0218544e250f11d96a1de9061db9f1f0c); der MIT-Lizenztext steht in [`third_party/sticky-bunny-LICENSE`](third_party/sticky-bunny-LICENSE).
-- Der Interpreter stammt aus [Bocfel](https://github.com/erkyrath/bocfel/tree/f3bab004d2c16be3f8000b82e4da9cb5f74d30dd), Commit `f3bab004d2c16be3f8000b82e4da9cb5f74d30dd`; die MIT-Lizenz liegt unter [`components/bocfel/LICENSE`](components/bocfel/LICENSE).
-- Zork-Stories: Lizenz- und Markenstatus vor einer Veröffentlichung ausdrücklich klären.
-
-Die Verwendung eines MIT-lizenzierten Projekts ersetzt keine Prüfung der Rechte an den eingesetzten Storydaten.
+- The board definition, display and touch drivers, logging header, canvas and font come from [reTerminal Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny/tree/084ad9c0218544e250f11d96a1de9061db9f1f0c); its MIT license is in [`third_party/sticky-bunny-LICENSE`](third_party/sticky-bunny-LICENSE).
+- The interpreter comes from [Bocfel](https://github.com/erkyrath/bocfel/tree/f3bab004d2c16be3f8000b82e4da9cb5f74d30dd), commit `f3bab004d2c16be3f8000b82e4da9cb5f74d30dd`; its MIT license is in [`components/bocfel/LICENSE`](components/bocfel/LICENSE).
+- Check story-file and trademark rights separately before redistribution. An MIT-licensed interpreter does not grant rights to the game data.
