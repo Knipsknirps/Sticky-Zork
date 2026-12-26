@@ -39,6 +39,7 @@ bool touch_error_reported;
 KeyboardUi *keyboard_ui;
 QueueHandle_t ble_event_queue;
 bool ble_passkey_visible;
+BleKeyState ble_key_state;
 
 enum class BleUiEventType : uint8_t { Key, Status, Connection, Passkey };
 struct BleUiEvent {
@@ -96,7 +97,7 @@ void request_ble_scan(lv_event_t *)
 
 void apply_ble_key(const kb_event_t &key)
 {
-    const BleKeyTranslation translated = translate_ble_key(key);
+    const BleKeyTranslation translated = translate_ble_key(key, ble_key_state);
     switch (translated.action) {
     case BleKeyAction::Character:
         lv_textarea_add_char(keyboard_ui->input, translated.character);
@@ -112,6 +113,12 @@ void apply_ble_key(const kb_event_t &key)
         break;
     case BleKeyAction::Right:
         lv_textarea_cursor_right(keyboard_ui->input);
+        break;
+    case BleKeyAction::Delete:
+        lv_textarea_delete_char_forward(keyboard_ui->input);
+        break;
+    case BleKeyAction::LockChanged:
+        ble_keyboard_set_leds(ble_key_state.leds());
         break;
     case BleKeyAction::None:
         break;
@@ -135,6 +142,9 @@ void process_ble_events()
             }
             break;
         case BleUiEventType::Connection:
+            if (event.connected) {
+                ble_keyboard_set_leds(ble_key_state.leds());
+            }
             if (!ble_passkey_visible) {
                 lv_label_set_text(keyboard_ui->bluetooth_status,
                                   event.connected ? "Keyboard connected" : "Keyboard disconnected");
