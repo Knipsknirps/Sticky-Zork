@@ -310,8 +310,9 @@ The simulator emulates the ESP32-S3 and a 32 MB SPI flash, but not octal PSRAM. 
 
 CI also boots a QEMU-only game image, checks the early internal-heap probes and
 tests an 8 KiB internal DMA pool reservation.
-It moves the Bocfel tables into internal RAM and tolerates missing PSRAM, so its
-memory layout differs from the hardware build. Do not install this image on a
+It moves the Bocfel tables into internal RAM, uses a smaller main-task stack and
+tolerates missing PSRAM, so its memory layout differs from the hardware build.
+Do not install this image on a
 Sticky; it does not test the physical display, touch, SD card, or PSRAM.
 
 Run wrapper tests without Docker:

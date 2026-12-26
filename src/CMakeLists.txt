@@ -8,6 +8,9 @@ if(SDKCONFIG MATCHES "sdkconfig\\.sticky-game(-qemu)?$")
     list(APPEND sticky_requirements lvgl ble_keyboard nvs_flash)
     list(APPEND sticky_game_sources "game_runtime.cpp" "game_storage.cpp" "game_ui.cpp")
 endif()
+if(SDKCONFIG MATCHES "sdkconfig\\.sticky-game-qemu$")
+    list(APPEND sticky_requirements esp_psram)
+endif()
 
 idf_component_register(
     SRCS "main.cpp" "hardware_test.cpp" "lvgl_prototype.cpp" "keyboard_ui.cpp"

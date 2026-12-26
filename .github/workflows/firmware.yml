@@ -31,6 +31,11 @@ jobs:
             $(find components/bocfel -maxdepth 1 -name '*.cpp' ! -name glkstart.cpp | sort) \
             tests/bocfel_bridge_test.cpp -o build/game-test/bridge
           timeout 20 build/game-test/bridge build/game-test/test.z3 build/game-test/test.sav
+      - name: Test heap diagnostic reporting
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I tests/heap_mocks -I src \
+            tests/heap_diagnostics_test.cpp -o build/game-test/heap-diagnostics
+          build/game-test/heap-diagnostics
 
   touch-game:
     needs: lvgl-simulator
@@ -100,6 +105,7 @@ jobs:
           grep -q '^CONFIG_SPIRAM_IGNORE_NOTFOUND=y$' sdkconfig.sticky-game-qemu
           ! grep -q '^CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y$' sdkconfig.sticky-game-qemu
           grep -q '^CONFIG_HEAP_POISONING_LIGHT=y$' sdkconfig.sticky-game-qemu
+          grep -q '^CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192$' sdkconfig.sticky-game-qemu
       - name: Upload QEMU-only game image
         uses: actions/upload-artifact@v6
         with:
@@ -108,6 +114,7 @@ jobs:
             .pio/build/sticky-game-qemu/bootloader.bin
             .pio/build/sticky-game-qemu/partitions.bin
             .pio/build/sticky-game-qemu/firmware.bin
+            .pio/build/sticky-game-qemu/firmware.elf
           include-hidden-files: true
           if-no-files-found: error
 
