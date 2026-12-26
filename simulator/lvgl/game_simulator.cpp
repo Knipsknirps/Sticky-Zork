@@ -1,8 +1,10 @@
 #include "game_storage.h"
 #include "game_ui.h"
 #include "sticky_bridge.h"
+#include "zterp.h"
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
@@ -34,8 +36,9 @@ std::deque<Event> events;
 std::deque<Reply> replies;
 std::string output, input;
 std::size_t input_offset;
-bool stopping;
+std::atomic<bool> stopping{false};
 int phase; // 0 picker, 1 running, 2 command, 3 save, 4 restore, 5 finished
+std::atomic<unsigned> yield_count{0};
 
 void post(Type type, const std::string &text = {})
 {
@@ -112,6 +115,13 @@ void read_pointer(lv_indev_t *, lv_indev_data_t *data)
 }
 
 namespace sticky_bocfel {
+void yield()
+{
+    ++yield_count;
+    if (stopping.load()) zquit();
+    std::this_thread::yield();
+}
+
 std::size_t write(const void *buffer, std::size_t length)
 {
     const char *bytes = static_cast<const char *>(buffer);
@@ -211,6 +221,7 @@ void sim_game_pointer(int x, int y, int down)
     pointer.x = x; pointer.y = y; pressed = down != 0;
 }
 int sim_game_phase() { return phase; }
+unsigned sim_game_yields() { return yield_count.load(); }
 const char *sim_game_text() { return game_ui_text(ui); }
 const char *sim_game_input() { return game_ui_input(ui); }
 const uint8_t *sim_game_frame() { return rgb; }

@@ -26,4 +26,6 @@ bool choose_file(FilePurpose purpose, FileMode mode, std::string &path);
 // For a selected save, close the file before this call. Publish only after a
 // successful write and close; discard any incomplete temporary file otherwise.
 bool finish_save(bool success);
+// Called periodically between Z-machine instructions in the touch build.
+void yield();
 }

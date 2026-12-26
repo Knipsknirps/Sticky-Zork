@@ -128,7 +128,8 @@ references, not code imported into the LVGL prototype.
 
 The separate `sticky-game` app uses LVGL on the UI task and Bocfel on a worker
 task. A bounded queue applies backpressure to interpreter output without
-blocking touch handling. The E-Ink refresh worker coalesces frames. ESP-IDF
+blocking touch handling. The interpreter periodically yields even during
+compute-heavy stories. The E-Ink refresh worker coalesces frames. ESP-IDF
 arbitrates individual SPI transactions for the display and microSD card; their
 concurrent operation, timings, PSRAM use and stack headroom **need device
 validation**. Bluetooth is not enabled in this build.

@@ -5,6 +5,10 @@
 #include <array>
 #include <functional>
 
+#ifdef STICKY_TOUCH_GAME
+#include "sticky_bridge.h"
+#endif
+
 #ifdef ZTERP_GLK_TICK
 extern "C" {
 #include <glk.h>
@@ -311,9 +315,18 @@ void process_instructions()
 
     processing_level++;
 
+#ifdef STICKY_TOUCH_GAME
+    unsigned instructions_since_yield = 0;
+#endif
     while (true) {
         uint8_t opcode;
 
+#ifdef STICKY_TOUCH_GAME
+        if (++instructions_since_yield == 2048) {
+            instructions_since_yield = 0;
+            sticky_bocfel::yield();
+        }
+#endif
 #ifdef ZTERP_GLK_TICK
         glk_tick();
 #endif

@@ -108,7 +108,7 @@ class GameSimulatorTest(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
 
     def test_failed_slots_preserve_existing_files(self):
-        for case in ("occupied", "corrupt", "burst"):
+        for case in ("occupied", "corrupt", "burst", "loop"):
             result = subprocess.run([sys.executable, __file__, "--" + case],
                                     text=True, capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -120,14 +120,18 @@ def run_failure(case):
     root.mkdir()
     story_path = root / "test.z3"
     create_story(story_path)
-    if case == "burst":
+    if case == "loop":
+        story = bytearray(story_path.read_bytes())
+        story[0x450:0x453] = bytes([0x8C, 0xFF, 0xFF])
+        story_path.write_bytes(story)
+    elif case == "burst":
         story = bytearray(story_path.read_bytes())
         story.extend(bytes(0x3000 - len(story)))
         struct.pack_into(">H", story, 0x1A, len(story) // 2)
         # 6,000 characters exceed the bounded output queue; "hello" follows.
         word = struct.pack(">H", (6 << 10) | (6 << 5) | 6)
         final = struct.pack(">H", 0x8000 | (6 << 10) | (6 << 5) | 6)
-        code = b"\xb2" + word * 1999 + final + bytes([
+        code = b"\xb4" * 5000 + b"\xb2" + word * 1999 + final + bytes([
             0xBB, 0xB2, 0x35, 0x51, 0xC6, 0x85, 0xBB,
             0xE4, 0x0F, 0x03, 0x00, 0x03, 0x40, 0xBA,
         ])
@@ -164,8 +168,16 @@ def run_failure(case):
     try:
         sim.sim_game_step(100)
         tap(150, 100)
-        if case == "burst":
+        if case == "loop":
+            for _ in range(500):
+                sim.sim_game_step(20)
+                if sim.sim_game_yields() >= 2:
+                    return
+                time.sleep(0.002)
+            raise AssertionError("Infinite-loop story did not yield")
+        elif case == "burst":
             tick_until(2)
+            assert sim.sim_game_yields() >= 2
             assert b"hello" in sim.sim_game_text(), sim.sim_game_text()
             tap(660, 180)  # older transcript
             assert b"hello" not in sim.sim_game_text(), sim.sim_game_text()
@@ -243,7 +255,7 @@ def run_restart(root):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2 and sys.argv[1] in ("--occupied", "--corrupt", "--burst"):
+    if len(sys.argv) == 2 and sys.argv[1] in ("--occupied", "--corrupt", "--burst", "--loop"):
         run_failure(sys.argv[1][2:])
     elif len(sys.argv) == 3 and sys.argv[1] == "--restart":
         run_restart(pathlib.Path(sys.argv[2]))

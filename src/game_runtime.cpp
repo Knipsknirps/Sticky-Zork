@@ -87,7 +87,7 @@ bool start_story(void *, unsigned index)
     if (index >= stories.names.size() || card_lost.load() || gpio_get_level(card_detect) != 0) return false;
     selected_story = std::string(game_dir) + "/" + stories.names[index];
     storage.reset(new GameStorage(selected_story));
-    if (xTaskCreate(worker, "bocfel", 32768, nullptr, 3, nullptr) != pdPASS) {
+    if (xTaskCreate(worker, "bocfel", 32768, nullptr, 1, nullptr) != pdPASS) {
         storage.reset();
         return false;
     }
@@ -198,6 +198,8 @@ void poll_button(gpio_num_t pin, unsigned &held, bool older)
 }
 
 namespace sticky_bocfel {
+void yield() { vTaskDelay(1); }
+
 std::size_t write(const void *buffer, std::size_t length)
 {
     const char *bytes = static_cast<const char *>(buffer);
