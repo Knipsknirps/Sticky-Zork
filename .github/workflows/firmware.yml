@@ -17,6 +17,31 @@ jobs:
       - name: Check generated keyboard mockups
         run: python3 -m unittest discover -s tests -p 'test_keyboard_mockups.py'
 
+  lvgl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: python -m pip install platformio==6.2.0
+      - name: Build LVGL keyboard prototype
+        run: |
+          IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-lvgl.defaults' pio run -e sticky-lvgl
+          cp third_party/lvgl-LICENSE .pio/build/sticky-lvgl/LVGL-LICENSE
+          cp third_party/sticky-bunny-LICENSE .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
+      - name: Upload LVGL keyboard prototype app
+        uses: actions/upload-artifact@v6
+        with:
+          name: sticky-lvgl-prototype
+          path: |
+            .pio/build/sticky-lvgl/firmware.bin
+            .pio/build/sticky-lvgl/LVGL-LICENSE
+            .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
+          include-hidden-files: true
+          if-no-files-found: error
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -30,11 +55,6 @@ jobs:
         run: pio run -e sticky
       - name: Build serial interpreter prototype
         run: SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-serial.defaults' pio run -e sticky-serial
-      - name: Build LVGL keyboard prototype
-        run: |
-          SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-lvgl.defaults' pio run -e sticky-lvgl
-          cp third_party/lvgl-LICENSE .pio/build/sticky-lvgl/LVGL-LICENSE
-          cp third_party/sticky-bunny-LICENSE .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
       - name: Run host tests
         run: |
           c++ -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror -pedantic \
@@ -82,17 +102,6 @@ jobs:
           path: .pio/build/sticky-serial/firmware.bin
           include-hidden-files: true
           if-no-files-found: error
-      - name: Upload LVGL keyboard prototype app
-        uses: actions/upload-artifact@v6
-        with:
-          name: sticky-lvgl-prototype
-          path: |
-            .pio/build/sticky-lvgl/firmware.bin
-            .pio/build/sticky-lvgl/LVGL-LICENSE
-            .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
-          include-hidden-files: true
-          if-no-files-found: error
-
   simulator:
     needs: build
     runs-on: ubuntu-latest

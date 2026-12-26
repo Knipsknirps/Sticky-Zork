@@ -48,8 +48,12 @@ on the physical device. No story file is required.
 Build the app image with:
 
 ```sh
-SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-lvgl.defaults' pio run -e sticky-lvgl
+IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-lvgl.defaults' pio run -e sticky-lvgl
 ```
+
+The component manager is disabled for this build because ESP-IDF 5.4.1's
+bundled manager cannot parse LVGL 9.6.1's conditional manifest. LVGL itself is
+provided by PlatformIO's pinned `lib_deps`.
 
 The `sticky-lvgl-prototype` workflow artifact contains only `firmware.bin` for a
 Launcher app slot. It is not a full flash image and must not be written at
