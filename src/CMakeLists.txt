@@ -3,10 +3,16 @@ set(sticky_requirements adventure_ui bocfel seeed_epaper gt911 esp_driver_gpio
 if(SDKCONFIG MATCHES "sdkconfig\\.sticky-lvgl$")
     list(APPEND sticky_requirements lvgl ble_keyboard bt esp_hid nvs_flash)
 endif()
+set(sticky_game_sources)
+if(SDKCONFIG MATCHES "sdkconfig\\.sticky-game$")
+    list(APPEND sticky_requirements lvgl)
+    list(APPEND sticky_game_sources "game_runtime.cpp" "game_storage.cpp" "game_ui.cpp")
+endif()
 
 idf_component_register(
     SRCS "main.cpp" "hardware_test.cpp" "lvgl_prototype.cpp" "keyboard_ui.cpp"
          "graphics/canvas.cpp" "graphics/font.cpp" "graphics/panel_image.cpp"
+         ${sticky_game_sources}
     INCLUDE_DIRS "." "graphics"
     REQUIRES ${sticky_requirements}
 )

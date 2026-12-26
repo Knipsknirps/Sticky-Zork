@@ -25,6 +25,9 @@
 #ifdef STICKY_LVGL_PROTOTYPE
 #include "lvgl_prototype.h"
 #endif
+#ifdef STICKY_TOUCH_GAME
+#include "game_runtime.h"
+#endif
 #include "panel_image.h"
 #include "sdmmc_cmd.h"
 
@@ -120,6 +123,7 @@ esp_err_t init_display()
     ESP_RETURN_ON_ERROR(seeed_epaper_panel_get_model(panel, &model), tag, "display model");
     panel_name = model == SEEED_EPAPER_PANEL_SSD2677 ? "SSD2677" : "SSD1677";
 
+#ifndef STICKY_TOUCH_GAME
     gray_buffer = static_cast<uint8_t *>(heap_caps_malloc(gray_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     mono_buffer = static_cast<uint8_t *>(heap_caps_malloc(mono_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!gray_buffer || !mono_buffer) {
@@ -127,6 +131,7 @@ esp_err_t init_display()
     }
     static Canvas display_canvas(width, height, gray_buffer, gray_size);
     canvas = &display_canvas;
+#endif
     ESP_LOGI(tag, "Display detected: %s", panel_name);
     return ESP_OK;
 }
@@ -288,6 +293,13 @@ void run_hardware_test()
     }
     error = run_lvgl_prototype(panel, touch);
     ESP_LOGE(tag, "LVGL prototype stopped: %s", esp_err_to_name(error));
+    return;
+#endif
+#ifdef STICKY_TOUCH_GAME
+    if (!touch_ready) return;
+    check_sd();
+    error = run_touch_game(panel, touch, card && std::strcmp(sd_status, "FAT MOUNT OK") == 0);
+    ESP_LOGE(tag, "Touch game stopped: %s", esp_err_to_name(error));
     return;
 #endif
     check_sd();

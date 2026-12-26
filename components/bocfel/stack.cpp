@@ -23,6 +23,9 @@
 #include "branch.h"
 #include "iff.h"
 #include "io.h"
+#ifdef STICKY_BOCFEL_BRIDGE
+#include "sticky_bridge.h"
+#endif
 #include "memory.h"
 #include "meta.h"
 #include "options.h"
@@ -1263,7 +1266,15 @@ bool do_save(SaveType savetype, SaveOpcode saveopcode)
         return false;
     }
 
-    if (!save_quetzal(*savefile, savetype, saveopcode, false)) {
+    bool success = save_quetzal(*savefile, savetype, saveopcode, false);
+#ifdef STICKY_BOCFEL_BRIDGE
+    if (savetype == SaveType::Normal) {
+        const bool closed = savefile->close();
+        const bool completed = sticky_bocfel::finish_save(success && closed);
+        success = success && closed && completed;
+    }
+#endif
+    if (!success) {
         warning("error while writing save file");
         return false;
     }

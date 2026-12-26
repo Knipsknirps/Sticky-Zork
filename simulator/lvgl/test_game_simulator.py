@@ -1,0 +1,102 @@
+import ctypes
+import pathlib
+import shutil
+import struct
+import sys
+import time
+import unittest
+
+
+ROOT = pathlib.Path(__file__).parent / "build"
+LIBRARY = ROOT / ("libsticky_game_sim.dylib" if sys.platform == "darwin" else "libsticky_game_sim.so")
+
+
+def create_story(path):
+    story = bytearray(0x600)
+    story[0] = 3
+    for offset, value in ((0x06, 0x450), (0x08, 0x420), (0x0A, 0x40),
+                          (0x0C, 0x80), (0x0E, 0x400), (0x18, 0x480),
+                          (0x1A, len(story) // 2)):
+        struct.pack_into(">H", story, offset, value)
+    story[0x12:0x18] = b"260101"
+    story[0x300] = 30
+    story[0x340] = 8
+    story[0x421] = 4
+    code = bytes([
+        0xB2, 0x35, 0x51, 0xC6, 0x85, 0xBB,
+        0xE4, 0x0F, 0x03, 0x00, 0x03, 0x40,
+        0xB5, 0xC4, 0xBA, 0xBA,
+        0xE4, 0x0F, 0x03, 0x00, 0x03, 0x40,
+        0xD0, 0x1F, 0x03, 0x00, 0x01, 0x10,
+        0x41, 0x10, ord("r"), 0xC3, 0xBA,
+        0xB6, 0xC2, 0xBE,
+    ])
+    story[0x450:0x450 + len(code)] = code
+    path.write_bytes(story)
+
+
+class GameSimulatorTest(unittest.TestCase):
+    def test_story_touch_commands_save_restore(self):
+        root = ROOT / "game-test-data"
+        shutil.rmtree(root, ignore_errors=True)
+        root.mkdir()
+        create_story(root / "test.z3")
+        (root / "wrong.z3").write_bytes(b"\x05")
+        sim = ctypes.CDLL(str(LIBRARY.resolve()))
+        sim.sim_game_init.argtypes = [ctypes.c_char_p]
+        sim.sim_game_step.argtypes = [ctypes.c_uint]
+        sim.sim_game_pointer.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        sim.sim_game_text.restype = ctypes.c_char_p
+        sim.sim_game_input.restype = ctypes.c_char_p
+        sim.sim_game_slot_rect.argtypes = [ctypes.c_uint, ctypes.POINTER(ctypes.c_int)]
+        self.assertEqual(sim.sim_game_init(str(root.resolve()).encode()), 1)
+
+        def tap(x, y):
+            sim.sim_game_pointer(x, y, 1)
+            sim.sim_game_step(50)
+            sim.sim_game_pointer(x, y, 0)
+            sim.sim_game_step(50)
+
+        def wait(phase):
+            for _ in range(500):
+                sim.sim_game_step(20)
+                if sim.sim_game_phase() == phase:
+                    return
+                time.sleep(0.002)
+            self.fail(f"Expected phase {phase}, got {sim.sim_game_phase()}, text={sim.sim_game_text()!r}")
+
+        def tap_slot(slot):
+            sim.sim_game_step(100)
+            rect = (ctypes.c_int * 4)()
+            sim.sim_game_slot_rect(slot, rect)
+            tap((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+
+        try:
+            sim.sim_game_step(100)
+            tap(150, 100)  # first story
+            wait(2)
+            self.assertIn(b"hello", sim.sim_game_text())
+            tap(660, 337)  # LOOK
+            wait(3)
+            tap_slot(1)
+            wait(2)
+            saved = root / "test.z3.save1"
+            self.assertEqual(saved.read_bytes()[0:4], b"FORM")
+            self.assertEqual(saved.read_bytes()[8:12], b"IFZS")
+            tap(240, 245)  # r
+            self.assertEqual(sim.sim_game_input(), b"r")
+            tap(550, 310)  # enter
+            wait(4)
+            tap_slot(1)
+            wait(2)
+            tap(90, 245)   # q
+            self.assertEqual(sim.sim_game_input(), b"q")
+            tap(550, 310)
+            wait(5)
+        finally:
+            sim.sim_game_close()
+            shutil.rmtree(root, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

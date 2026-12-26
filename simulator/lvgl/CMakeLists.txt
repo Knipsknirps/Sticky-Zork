@@ -19,3 +19,18 @@ target_compile_features(sticky_lvgl_sim PRIVATE cxx_std_17)
 target_compile_definitions(sticky_lvgl_sim PRIVATE STICKY_LVGL_PROTOTYPE)
 target_include_directories(sticky_lvgl_sim PRIVATE ../../src)
 target_link_libraries(sticky_lvgl_sim PRIVATE lvgl)
+
+file(GLOB BOCFEL_SOURCES ../../components/bocfel/*.cpp)
+list(FILTER BOCFEL_SOURCES EXCLUDE REGEX "/glkstart\\.cpp$")
+add_library(sticky_game_bocfel OBJECT ${BOCFEL_SOURCES})
+target_compile_features(sticky_game_bocfel PRIVATE cxx_std_17)
+target_compile_definitions(sticky_game_bocfel PRIVATE
+    ZTERP_NO_CURSES STICKY_BOCFEL_BRIDGE main=bocfel_main)
+
+add_library(sticky_game_sim SHARED game_simulator.cpp ../../src/game_ui.cpp
+    ../../src/game_storage.cpp ../../components/adventure_ui/adventure_ui.cpp
+    $<TARGET_OBJECTS:sticky_game_bocfel>)
+target_compile_features(sticky_game_sim PRIVATE cxx_std_17)
+target_include_directories(sticky_game_sim PRIVATE ../../src
+    ../../components/bocfel ../../components/adventure_ui/include)
+target_link_libraries(sticky_game_sim PRIVATE lvgl)

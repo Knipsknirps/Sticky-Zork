@@ -90,6 +90,7 @@ bool choose_file(FilePurpose purpose, FileMode mode, std::string &path)
     path = chosen_path;
     return !cancel_file;
 }
+bool finish_save(bool success) { return success; }
 }
 
 int main(int argc, char **argv)

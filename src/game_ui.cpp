@@ -1,0 +1,324 @@
+#include "game_ui.h"
+
+#include "adventure_ui.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+struct GameUi {
+    StoryScan stories;
+    GameUiCallbacks callbacks;
+    void *context;
+    AdventureUiModel transcript;
+    lv_obj_t *screen = nullptr;
+    lv_obj_t *story_list = nullptr;
+    lv_obj_t *story_status = nullptr;
+    lv_obj_t *reading = nullptr;
+    lv_obj_t *input = nullptr;
+    lv_obj_t *keyboard = nullptr;
+    lv_obj_t *toggle_label = nullptr;
+    lv_obj_t *status = nullptr;
+    lv_obj_t *modal = nullptr;
+    unsigned page = 0;
+    bool waiting = false;
+    bool keyboard_visible = true;
+};
+
+namespace {
+constexpr unsigned per_page = 5;
+
+lv_obj_t *button(lv_obj_t *parent, int x, int y, int w, int h, const char *text,
+                 lv_event_cb_t callback, void *data)
+{
+    lv_obj_t *obj = lv_button_create(parent);
+    lv_obj_set_pos(obj, x, y);
+    lv_obj_set_size(obj, w, h);
+    lv_obj_add_event_cb(obj, callback, LV_EVENT_CLICKED, data);
+    lv_obj_t *label = lv_label_create(obj);
+    lv_label_set_text(label, text);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_16, 0);
+    lv_obj_center(label);
+    return obj;
+}
+
+void render_transcript(GameUi *ui)
+{
+    const auto lines = ui->transcript.visible_lines(ui->keyboard_visible ? 6 : 16);
+    std::string text;
+    for (const auto &line : lines) {
+        if (!text.empty()) text += '\n';
+        text += line;
+    }
+    lv_label_set_text(ui->reading, text.c_str());
+}
+
+void set_keyboard(GameUi *ui, bool visible)
+{
+    ui->keyboard_visible = visible;
+    lv_obj_set_y(ui->input, visible ? 155 : 405);
+    lv_obj_set_hidden(ui->keyboard, !visible);
+    lv_label_set_text(ui->toggle_label, visible ? "HIDE" : "KEYS");
+    render_transcript(ui);
+}
+
+void keyboard_toggle(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    set_keyboard(ui, !ui->keyboard_visible);
+}
+
+void keyboard_close(lv_event_t *event)
+{
+    set_keyboard(static_cast<GameUi *>(lv_event_get_user_data(event)), false);
+}
+
+void hide_confirm(lv_event_t *event)
+{
+    auto *keyboard = lv_event_get_current_target_obj(event);
+    const char *const *map = lv_keyboard_get_map_array(keyboard);
+    unsigned count = 0;
+    for (unsigned i = 0; map[i][0] != '\0'; ++i) {
+        if (std::strcmp(map[i], "\n") != 0) ++count;
+    }
+    if (count) lv_buttonmatrix_set_button_ctrl(keyboard, count - 1, LV_BUTTONMATRIX_CTRL_HIDDEN);
+}
+
+void submit(GameUi *ui, const char *command)
+{
+    if (!ui->waiting || !ui->callbacks.submit(ui->context, command)) return;
+    ui->waiting = false;
+    lv_obj_add_state(ui->input, LV_STATE_DISABLED);
+    lv_label_set_text(ui->status, "Working...");
+    game_ui_output(ui, "\n> ");
+    game_ui_output(ui, command);
+    game_ui_output(ui, "\n");
+    lv_textarea_set_text(ui->input, "");
+}
+
+void ready(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    submit(ui, lv_textarea_get_text(ui->input));
+}
+
+void shortcut(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    const auto *text = static_cast<const char *>(lv_obj_get_user_data(lv_event_get_target_obj(event)));
+    submit(ui, text);
+}
+
+void scroll_up(lv_event_t *event)
+{
+    game_ui_scroll(static_cast<GameUi *>(lv_event_get_user_data(event)), true);
+}
+void scroll_down(lv_event_t *event)
+{
+    game_ui_scroll(static_cast<GameUi *>(lv_event_get_user_data(event)), false);
+}
+
+void build_game(GameUi *ui)
+{
+    lv_obj_clean(ui->screen);
+    ui->reading = lv_label_create(ui->screen);
+    lv_obj_set_pos(ui->reading, 12, 8);
+    lv_obj_set_width(ui->reading, 600);
+    lv_obj_set_style_text_font(ui->reading, &lv_font_montserrat_16, 0);
+    lv_label_set_text(ui->reading, "Starting interpreter...");
+
+    ui->input = lv_textarea_create(ui->screen);
+    lv_obj_set_pos(ui->input, 10, 155);
+    lv_obj_set_size(ui->input, 600, 50);
+    lv_textarea_set_one_line(ui->input, true);
+    lv_textarea_set_max_length(ui->input, 78);
+    lv_obj_set_style_anim_duration(ui->input, 0, LV_PART_CURSOR);
+    lv_obj_add_state(ui->input, LV_STATE_DISABLED);
+    lv_obj_add_event_cb(ui->input, ready, LV_EVENT_READY, ui);
+
+    ui->keyboard = lv_keyboard_create(ui->screen);
+    lv_obj_set_size(ui->keyboard, 600, 255);
+    lv_obj_align(ui->keyboard, LV_ALIGN_TOP_LEFT, 10, 215);
+    lv_obj_set_style_text_font(ui->keyboard, &lv_font_montserrat_24, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(ui->keyboard, lv_color_white(), LV_PART_ITEMS);
+    lv_obj_set_style_border_color(ui->keyboard, lv_color_black(), LV_PART_ITEMS);
+    lv_obj_set_style_border_width(ui->keyboard, 1, LV_PART_ITEMS);
+    lv_obj_set_style_radius(ui->keyboard, 0, LV_PART_ITEMS);
+    lv_keyboard_set_textarea(ui->keyboard, ui->input);
+    lv_obj_add_event_cb(ui->keyboard, keyboard_close, LV_EVENT_CANCEL, ui);
+    lv_obj_add_event_cb(ui->keyboard, hide_confirm, LV_EVENT_VALUE_CHANGED, nullptr);
+    // Hide the extra checkmark, retaining Enter.
+    const char *const *map = lv_keyboard_get_map_array(ui->keyboard);
+    unsigned count = 0;
+    for (unsigned i = 0; map[i][0]; ++i) if (std::strcmp(map[i], "\n")) ++count;
+    if (count) lv_buttonmatrix_set_button_ctrl(ui->keyboard, count - 1, LV_BUTTONMATRIX_CTRL_HIDDEN);
+
+    button(ui->screen, 620, 155, 80, 48, "OLDER", scroll_up, ui);
+    button(ui->screen, 705, 155, 85, 48, "NEWER", scroll_down, ui);
+    const char *commands[] = {"north", "south", "west", "east", "look", "inventory", "save", "restore"};
+    const char *labels[] = {"N", "S", "W", "E", "LOOK", "INV", "SAVE", "LOAD"};
+    for (int i = 0; i < 8; ++i) {
+        lv_obj_t *obj = button(ui->screen, 620 + (i % 2) * 85, 215 + (i / 2) * 50,
+                               80, 44, labels[i], shortcut, ui);
+        lv_obj_set_user_data(obj, const_cast<char *>(commands[i]));
+    }
+    lv_obj_t *toggle = button(ui->screen, 620, 420, 80, 44, "HIDE", keyboard_toggle, ui);
+    ui->toggle_label = lv_obj_get_child(toggle, 0);
+    lv_obj_t *status_button = button(ui->screen, 705, 420, 85, 44, "STATUS", shortcut, ui);
+    lv_obj_set_user_data(status_button, const_cast<char *>("/status"));
+    ui->status = lv_label_create(ui->screen);
+    lv_obj_set_pos(ui->status, 620, 8);
+    lv_obj_set_width(ui->status, 170);
+    lv_obj_set_style_text_font(ui->status, &lv_font_montserrat_16, 0);
+    lv_label_set_text(ui->status, "Starting");
+}
+
+void select_story(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    const auto selected = static_cast<unsigned>(reinterpret_cast<uintptr_t>(
+        lv_obj_get_user_data(lv_event_get_target_obj(event))));
+    if (selected < ui->stories.names.size() && ui->callbacks.start(ui->context, selected)) {
+        build_game(ui);
+    } else {
+        lv_label_set_text(ui->story_status, "Unable to start interpreter.");
+    }
+}
+
+void render_stories(GameUi *ui)
+{
+    lv_obj_clean(ui->story_list);
+    const unsigned start = ui->page * per_page;
+    for (unsigned i = start; i < std::min(start + per_page, static_cast<unsigned>(ui->stories.names.size())); ++i) {
+        lv_obj_t *obj = button(ui->story_list, 0, static_cast<int>(i - start) * 62, 730, 55,
+                               ui->stories.names[i].c_str(), select_story, ui);
+        lv_obj_set_user_data(obj, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+    }
+}
+
+void previous(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    if (ui->page) --ui->page;
+    render_stories(ui);
+}
+void next(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    if ((ui->page + 1) * per_page < ui->stories.names.size()) ++ui->page;
+    render_stories(ui);
+}
+
+void choose_slot(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    auto choice = static_cast<unsigned>(reinterpret_cast<uintptr_t>(
+        lv_obj_get_user_data(lv_event_get_target_obj(event))));
+    if (ui->callbacks.slot(ui->context, choice)) {
+        lv_obj_delete(ui->modal);
+        ui->modal = nullptr;
+        lv_label_set_text(ui->status, "Working...");
+    }
+}
+}
+
+GameUi *game_ui_create(const StoryScan &stories, GameUiCallbacks callbacks, void *context)
+{
+    auto *ui = new GameUi;
+    ui->stories = stories;
+    ui->callbacks = callbacks;
+    ui->context = context;
+    ui->screen = lv_screen_active();
+    lv_obj_set_style_bg_color(ui->screen, lv_color_white(), 0);
+    lv_obj_set_style_text_color(ui->screen, lv_color_black(), 0);
+    lv_obj_t *title = lv_label_create(ui->screen);
+    lv_label_set_text(title, "STICKY Z-MACHINE: SELECT STORY");
+    lv_obj_set_pos(title, 20, 12);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
+    ui->story_status = lv_label_create(ui->screen);
+    lv_obj_set_pos(ui->story_status, 20, 48);
+    lv_obj_set_width(ui->story_status, 760);
+    lv_obj_set_style_text_font(ui->story_status, &lv_font_montserrat_16, 0);
+    lv_label_set_text(ui->story_status, stories.message.c_str());
+    ui->story_list = lv_obj_create(ui->screen);
+    lv_obj_set_pos(ui->story_list, 20, 76);
+    lv_obj_set_size(ui->story_list, 760, 320);
+    lv_obj_set_style_pad_all(ui->story_list, 0, 0);
+    lv_obj_set_style_border_width(ui->story_list, 0, 0);
+    button(ui->screen, 20, 410, 140, 50, "PREV", previous, ui);
+    button(ui->screen, 180, 410, 140, 50, "NEXT", next, ui);
+    render_stories(ui);
+    return ui;
+}
+
+void game_ui_output(GameUi *ui, const char *text)
+{
+    std::string ascii;
+    while (*text) {
+        const unsigned char c = static_cast<unsigned char>(*text++);
+        ascii += c >= 128 ? '?' : static_cast<char>(c);
+    }
+    ui->transcript.append_text(ascii, 66);
+    render_transcript(ui);
+}
+
+void game_ui_waiting(GameUi *ui)
+{
+    ui->waiting = true;
+    lv_obj_remove_state(ui->input, LV_STATE_DISABLED);
+    lv_label_set_text(ui->status, "Enter");
+}
+
+void game_ui_choose_slot(GameUi *ui, bool saving)
+{
+    ui->modal = lv_obj_create(ui->screen);
+    lv_obj_set_pos(ui->modal, 130, 120);
+    lv_obj_set_size(ui->modal, 540, 230);
+    lv_obj_set_style_bg_opa(ui->modal, LV_OPA_COVER, 0);
+    lv_obj_t *label = lv_label_create(ui->modal);
+    lv_label_set_text(label, saving ? "Save: choose an EMPTY slot (no overwrite)" :
+                                      "Restore: choose a slot");
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_16, 0);
+    lv_obj_set_pos(label, 10, 10);
+    for (unsigned i = 0; i < 4; ++i) {
+        const char *names[] = {"CANCEL", "SLOT 1", "SLOT 2", "SLOT 3"};
+        lv_obj_t *obj = button(ui->modal, static_cast<int>(i) * 125, 80, 115, 60,
+                               names[i], choose_slot, ui);
+        lv_obj_set_user_data(obj, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+    }
+}
+
+void game_ui_finished(GameUi *ui, const char *message)
+{
+    ui->waiting = false;
+    lv_obj_add_state(ui->input, LV_STATE_DISABLED);
+    game_ui_output(ui, message);
+    lv_label_set_text(ui->status, "Restart");
+}
+
+void game_ui_scroll(GameUi *ui, bool older)
+{
+    if (!ui->reading) return;
+    if (older) ui->transcript.scroll_older(5, ui->keyboard_visible ? 6 : 16);
+    else ui->transcript.scroll_newer(5);
+    render_transcript(ui);
+}
+
+const char *game_ui_text(GameUi *ui)
+{
+    return ui->reading ? lv_label_get_text(ui->reading) : "";
+}
+
+const char *game_ui_input(GameUi *ui)
+{
+    return ui->input ? lv_textarea_get_text(ui->input) : "";
+}
+
+void game_ui_slot_rect(GameUi *ui, unsigned slot, int *rect)
+{
+    lv_area_t area = {};
+    if (ui->modal && slot <= 3) lv_obj_get_coords(lv_obj_get_child(ui->modal, slot + 1), &area);
+    rect[0] = area.x1; rect[1] = area.y1;
+    rect[2] = area.x2; rect[3] = area.y2;
+}

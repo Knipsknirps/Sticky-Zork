@@ -158,6 +158,11 @@ IO::IO(const std::string *filename, Mode mode, Purpose purpose) :
         m_type = Type::StandardIO;
         m_file = File(std::fopen(fn.c_str(), smode), true);
         if (m_file.stdio == nullptr) {
+#ifdef STICKY_BOCFEL_BRIDGE
+            if (m_purpose == Purpose::Save && m_mode == Mode::WriteOnly) {
+                sticky_bocfel::finish_save(false);
+            }
+#endif
             throw OpenError();
         }
 #endif
@@ -690,7 +695,19 @@ void IO::flush()
             sticky_bocfel::flush();
             return;
         }
+
 #endif
         std::fflush(m_file.stdio.get());
     }
 }
+
+#ifdef STICKY_BOCFEL_BRIDGE
+bool IO::close()
+{
+    if (m_type != Type::StandardIO || !m_file.stdio ||
+        m_file.stdio.get() == stdin || m_file.stdio.get() == stdout) {
+        return false;
+    }
+    return std::fclose(m_file.stdio.release()) == 0;
+}
+#endif

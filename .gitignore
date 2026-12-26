@@ -5,6 +5,7 @@ sdkconfig.old
 sdkconfig.sticky
 sdkconfig.sticky-serial
 sdkconfig.sticky-lvgl
+sdkconfig.sticky-game
 managed_components/
 __pycache__/
 *.py[cod]

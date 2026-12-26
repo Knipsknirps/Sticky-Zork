@@ -6,9 +6,9 @@ The initial focus is **Zork I, II and III**. The intended firmware combines a Z-
 
 ## Project status
 
-The project includes a PlatformIO/ESP-IDF foundation, a host-testable UI model, and a hardware diagnostic. Display output, touch coordinates and FAT mounting have been tested on a Sticky. An experimental Bocfel prototype has also run Zork I interactively on the device through a serial terminal. On the host, Zork I save and restore have been tested; save/restore and long sessions still need device testing.
+The project includes a PlatformIO/ESP-IDF foundation, a host-testable UI model, and a hardware diagnostic. Display output, touch coordinates and FAT mounting have been tested on a Sticky. An experimental Bocfel prototype has also run Zork I interactively on the device through a serial terminal. A separate Bluetooth-free touch game prototype integrates a story picker, Bocfel and save slots, but **has not been tested on a physical device**. Its native integration test uses a small generated story, not Zork.
 
-The on-device game interface, touch keyboard, story picker and game menu described below are **planned**, not yet implemented.
+The larger interface described below remains a design proposal; the touch game prototype implements a smaller subset described separately.
 
 ## Planned interface
 
@@ -124,21 +124,54 @@ references, not code imported into the LVGL prototype.
 
 ## Architecture and roadmap
 
-### Touch interpreter bridge (incomplete)
+### Bluetooth-free touch game prototype
 
-An opt-in `STICKY_BOCFEL_BRIDGE` routes Bocfel's standard input, output,
-diagnostics and prompted file selection through callbacks declared in
-`components/bocfel/sticky_bridge.h`. It is not enabled by any firmware build:
-there is no touch game, story picker, or save dialog yet. The bridge's native
-test generates a tiny independent V3 story at runtime and exercises text,
-command input and a Quetzal save/restore; no Zork game data is included.
+The separate `sticky-game` app uses LVGL on the UI task and Bocfel on a worker
+task. A bounded queue applies backpressure to interpreter output without
+blocking touch handling. The E-Ink refresh worker coalesces frames. ESP-IDF
+arbitrates individual SPI transactions for the display and microSD card; their
+concurrent operation, timings, PSRAM use and stack headroom **need device
+validation**. Bluetooth is not enabled in this build.
 
-The eventual adapter must marshal all LVGL access to its UI task, apply bounded
-backpressure without dropping output, handle cancellation and storage errors,
-and confirm overwrites before returning a save path. Bocfel opens selected saves
-with `wb`, so choosing an existing path immediately truncates it. The adapter
-must also address card removal and coordinate SD access with the display on
-their shared SPI bus. The native test does not validate these device concerns.
+On a backed-up FAT microSD card, put legally obtained V3 story files in
+`/games`, for example `games/zork1.z3`. No game data is included. The picker
+shows up to 24 readable `.z3` files with printable ASCII names, sorted by name.
+The header version is checked; Bocfel performs further validation. Select a
+story, enter commands with the touch keyboard and Enter, or use the directional,
+LOOK, INV, SAVE, LOAD and STATUS shortcuts. GPIO5/GPIO6 page backward/forward;
+touch OLDER/NEWER does the same. Hide/show the keyboard for a larger transcript.
+The transcript retains 128 wrapped lines. Non-ASCII display characters are
+replaced with `?`; the V3 status line is available through STATUS rather than
+permanently displayed. Restart the device after quitting or a fatal error to
+choose another story.
+
+SAVE and LOAD use the story's own save/restore commands. Select one of three
+slots in the dialog or CANCEL. A save is written to a new `.partN` beside the
+story and renamed to `.saveN` only after a successful write and close. Existing
+slots are **never overwritten**: choose an empty slot, or back up and remove
+old slots using a computer. An interrupted write may leave a `.partN`; inspect
+and remove it on a computer before using that slot again. This is not a
+power-failure-atomic filesystem. Missing, invalid and full-card errors should
+be reported; check them on hardware. Do not remove the card while running:
+after removal, reinsert and restart. Back up saves before testing.
+
+Build the experimental app (octal PSRAM is required):
+
+```sh
+IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-game.defaults' pio run -e sticky-game
+```
+
+The `sticky-touch-game-prototype` workflow artifact is an **app-only**
+`firmware.bin` plus licenses, not a full flash image. Install it in a compatible
+Launcher app slot; **never flash it at `0x0`**. With a backed-up card inserted,
+check picker, touch keyboard, page buttons, story commands, all three save
+slots, restore after a restart, cancel, full card and removed-card handling.
+Watch the serial log at 115200 baud for allocation, stack and SPI errors.
+Display ghosting, refresh responsiveness, button behavior, actual Zork and long
+sessions are not established by the host tests.
+
+The bridge's native test generates a tiny independent V3 story at runtime and
+exercises text, command input and a Quetzal save/restore:
 
 Run the bridge test from the repository root:
 

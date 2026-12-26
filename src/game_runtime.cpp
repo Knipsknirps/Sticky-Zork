@@ -1,0 +1,315 @@
+#ifdef STICKY_TOUCH_GAME
+
+#include "game_runtime.h"
+
+#include "diagnostic_geometry.h"
+#include "driver/gpio.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "game_storage.h"
+#include "game_ui.h"
+#include "gt911.h"
+#include "rgb565_mono.h"
+#include "sticky_bridge.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <string>
+
+int bocfel_main(int argc, char **argv);
+
+namespace {
+constexpr char tag[] = "sticky_game";
+constexpr int width = 800, height = 480;
+constexpr std::size_t mono_size = width * height / 8;
+constexpr std::size_t render_size = width * height * sizeof(uint16_t);
+constexpr gpio_num_t card_detect = GPIO_NUM_11;
+constexpr gpio_num_t button_up = GPIO_NUM_5;
+constexpr gpio_num_t button_down = GPIO_NUM_6;
+constexpr char game_dir[] = "/sdcard/games";
+
+enum class EventType : uint8_t { Output, Input, Save, Restore, Finished };
+struct Event { EventType type; char text[192]; };
+struct Reply { unsigned choice; char text[80]; };
+QueueHandle_t events;
+QueueHandle_t replies;
+SemaphoreHandle_t image_lock;
+TaskHandle_t refresh_task;
+seeed_epaper_panel_handle_t panel;
+GT911 *touch;
+uint16_t *render_buffer;
+uint8_t *pending_image, *refresh_image;
+GameUi *ui;
+StoryScan stories;
+std::string selected_story;
+std::unique_ptr<GameStorage> storage;
+char output_buffer[192];
+std::size_t output_length;
+char input_buffer[80];
+std::size_t input_length, input_position;
+
+void post(EventType type, const char *text = "")
+{
+    Event event = {};
+    event.type = type;
+    std::snprintf(event.text, sizeof(event.text), "%s", text);
+    xQueueSend(events, &event, portMAX_DELAY);
+}
+
+void worker(void *)
+{
+    char program[] = "bocfel";
+    char no_config[] = "-C";
+    char *args[] = {program, no_config, &selected_story[0], nullptr};
+    int result = bocfel_main(3, args);
+    sticky_bocfel::flush();
+    char message[100];
+    std::snprintf(message, sizeof(message), "\n[Interpreter stopped: %d. Restart device.]\n", result);
+    post(EventType::Finished, message);
+    ESP_LOGI(tag, "Interpreter stopped (%d), stack remaining %u bytes",
+             result, static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+    vTaskDelete(nullptr);
+}
+
+bool start_story(void *, unsigned index)
+{
+    if (index >= stories.names.size() || gpio_get_level(card_detect) != 0) return false;
+    selected_story = std::string(game_dir) + "/" + stories.names[index];
+    storage.reset(new GameStorage(selected_story));
+    if (xTaskCreate(worker, "bocfel", 32768, nullptr, 3, nullptr) != pdPASS) {
+        storage.reset();
+        return false;
+    }
+    return true;
+}
+
+bool submit_command(void *, const char *command)
+{
+    Reply reply = {};
+    std::snprintf(reply.text, sizeof(reply.text), "%s", command);
+    return xQueueSend(replies, &reply, 0) == pdTRUE;
+}
+
+bool submit_slot(void *, unsigned choice)
+{
+    Reply reply = {};
+    reply.choice = choice;
+    return xQueueSend(replies, &reply, 0) == pdTRUE;
+}
+
+uint32_t tick_ms() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+void flush_display(lv_display_t *display, const lv_area_t *, uint8_t *pixels)
+{
+    xSemaphoreTake(image_lock, portMAX_DELAY);
+    rgb565_to_panel_mono(reinterpret_cast<const uint16_t *>(pixels),
+                         pending_image, width, height);
+    xSemaphoreGive(image_lock);
+    xTaskNotifyGive(refresh_task);
+    lv_display_flush_ready(display);
+}
+
+void read_touch(lv_indev_t *, lv_indev_data_t *data)
+{
+    GTPoint points[GT911::kMaxTouchPoints] = {};
+    const int count = touch->read_points(points);
+    if (count > 0) {
+        const TouchPosition position = touch_to_screen(points[0].x, points[0].y);
+        data->point.x = position.x;
+        data->point.y = position.y;
+        data->state = LV_INDEV_STATE_PRESSED;
+    } else {
+        data->state = LV_INDEV_STATE_RELEASED;
+    }
+}
+
+void refresh_worker(void *)
+{
+    unsigned updates = 0;
+    bool have_frame = false;
+    const seeed_epaper_area_t area = {0, 0, width, height};
+    while (true) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        vTaskDelay(pdMS_TO_TICKS(150));
+        xSemaphoreTake(image_lock, portMAX_DELAY);
+        if (have_frame && std::memcmp(refresh_image, pending_image, mono_size) == 0) {
+            xSemaphoreGive(image_lock);
+            continue;
+        }
+        std::memcpy(refresh_image, pending_image, mono_size);
+        xSemaphoreGive(image_lock);
+        const auto mode = updates % 12 == 0 ? SEEED_EPAPER_REFRESH_FULL : SEEED_EPAPER_REFRESH_PARTIAL;
+        esp_err_t error = seeed_epaper_panel_refresh_area(
+            panel, &area, refresh_image, width / 8, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB, mode);
+        if (error == ESP_OK) error = seeed_epaper_panel_standby(panel);
+        if (error == ESP_OK) {
+            have_frame = true;
+            ++updates;
+        } else {
+            have_frame = false;
+            updates = 0;
+            ESP_LOGE(tag, "Display refresh failed: %s", esp_err_to_name(error));
+        }
+    }
+}
+
+void process_events()
+{
+    Event event = {};
+    // Keep touch and rendering responsive even during a long burst.
+    for (unsigned i = 0; i < 12 && xQueueReceive(events, &event, 0) == pdTRUE; ++i) {
+        switch (event.type) {
+        case EventType::Output: game_ui_output(ui, event.text); break;
+        case EventType::Input: game_ui_waiting(ui); break;
+        case EventType::Save: game_ui_choose_slot(ui, true); break;
+        case EventType::Restore: game_ui_choose_slot(ui, false); break;
+        case EventType::Finished: game_ui_finished(ui, event.text); break;
+        }
+    }
+}
+
+void poll_button(gpio_num_t pin, unsigned &held, bool older)
+{
+    if (gpio_get_level(pin) == 0) {
+        if (held < 3 && ++held == 3) game_ui_scroll(ui, older);
+    } else {
+        held = 0;
+    }
+}
+}
+
+namespace sticky_bocfel {
+std::size_t write(const void *buffer, std::size_t length)
+{
+    const char *bytes = static_cast<const char *>(buffer);
+    for (std::size_t i = 0; i < length; ++i) {
+        output_buffer[output_length++] = bytes[i];
+        if (output_length == sizeof(output_buffer) - 1 || bytes[i] == '\n') flush();
+    }
+    return length;
+}
+
+void flush()
+{
+    if (!output_length) return;
+    output_buffer[output_length] = '\0';
+    post(EventType::Output, output_buffer);
+    output_length = 0;
+}
+
+std::size_t read(void *buffer, std::size_t length)
+{
+    if (input_position == input_length) {
+        flush();
+        post(EventType::Input);
+        Reply reply = {};
+        xQueueReceive(replies, &reply, portMAX_DELAY);
+        std::snprintf(input_buffer, sizeof(input_buffer), "%s\n", reply.text);
+        input_length = std::strlen(input_buffer);
+        input_position = 0;
+    }
+    const auto count = std::min(length, input_length - input_position);
+    std::memcpy(buffer, input_buffer + input_position, count);
+    input_position += count;
+    return count;
+}
+
+bool choose_file(FilePurpose purpose, FileMode mode, std::string &path)
+{
+    if (purpose != FilePurpose::Save || (mode != FileMode::Write && mode != FileMode::Read)) {
+        post(EventType::Output, "\n[Only game save/restore is supported.]\n");
+        return false;
+    }
+    flush();
+    post(mode == FileMode::Write ? EventType::Save : EventType::Restore);
+    Reply reply = {};
+    xQueueReceive(replies, &reply, portMAX_DELAY);
+    if (!reply.choice) return false;
+    std::string error;
+    bool ok = false;
+    if (gpio_get_level(card_detect) != 0) {
+        error = "Card removed; restart after reinserting.";
+    } else if (mode == FileMode::Write) {
+        ok = storage->prepare_save(reply.choice, path, error);
+    } else {
+        ok = storage->restore_path(reply.choice, path, error);
+    }
+    if (!ok) {
+        const std::string message = "\n[" + error + "]\n";
+        post(EventType::Output, message.c_str());
+    }
+    return ok;
+}
+
+bool finish_save(bool success)
+{
+    std::string error;
+    const bool ok = storage->finish_save(success, error);
+    if (!ok) {
+        const std::string message = "\n[" + error + "]\n";
+        post(EventType::Output, message.c_str());
+    }
+    return ok;
+}
+}
+
+esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch_controller, bool card_ready)
+{
+    panel = display_panel;
+    touch = &touch_controller;
+    stories = card_ready ? scan_stories(game_dir) : StoryScan{{}, "No FAT card. Insert card and restart."};
+    render_buffer = static_cast<uint16_t *>(heap_caps_malloc(render_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    pending_image = static_cast<uint8_t *>(heap_caps_malloc(mono_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    refresh_image = static_cast<uint8_t *>(heap_caps_malloc(mono_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    image_lock = xSemaphoreCreateMutex();
+    events = xQueueCreate(12, sizeof(Event));
+    replies = xQueueCreate(2, sizeof(Reply));
+    if (!render_buffer || !pending_image || !refresh_image || !image_lock || !events || !replies) {
+        ESP_LOGE(tag, "Insufficient memory for display or queues");
+        return ESP_ERR_NO_MEM;
+    }
+    gpio_config_t keys = {};
+    keys.pin_bit_mask = (1ULL << button_up) | (1ULL << button_down);
+    keys.mode = GPIO_MODE_INPUT;
+    keys.pull_up_en = GPIO_PULLUP_ENABLE;
+    if (gpio_config(&keys) != ESP_OK) ESP_LOGE(tag, "Page button setup failed");
+    if (xTaskCreate(refresh_worker, "epaper_refresh", 6144, nullptr, 4, &refresh_task) != pdPASS)
+        return ESP_ERR_NO_MEM;
+    lv_init();
+    lv_tick_set_cb(tick_ms);
+    lv_display_t *display = lv_display_create(width, height);
+    if (!display) return ESP_ERR_NO_MEM;
+    lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(display, render_buffer, nullptr, render_size, LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_flush_cb(display, flush_display);
+    lv_indev_t *input = lv_indev_create();
+    if (!input) return ESP_ERR_NO_MEM;
+    lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(input, read_touch);
+    ui = game_ui_create(stories, {start_story, submit_command, submit_slot}, nullptr);
+    ESP_LOGI(tag, "UI ready; internal free %u, PSRAM free %u",
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+    unsigned up = 0, down = 0;
+    bool removed_reported = false;
+    while (true) {
+        process_events();
+        poll_button(button_up, up, true);
+        poll_button(button_down, down, false);
+        if (card_ready && gpio_get_level(card_detect) != 0 && !removed_reported) {
+            ESP_LOGE(tag, "SD card removed; restart after reinserting");
+            if (!selected_story.empty()) game_ui_output(ui, "\n[Card removed; restart after reinserting.]\n");
+            removed_reported = true;
+        }
+        lv_timer_handler();
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+#endif

@@ -23,4 +23,7 @@ std::size_t read(void *buffer, std::size_t length);
 std::size_t write(const void *buffer, std::size_t length);
 void flush();
 bool choose_file(FilePurpose purpose, FileMode mode, std::string &path);
+// For a selected save, close the file before this call. Publish only after a
+// successful write and close; discard any incomplete temporary file otherwise.
+bool finish_save(bool success);
 }
