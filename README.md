@@ -136,14 +136,17 @@ validation**. Bluetooth is not enabled in this build.
 On a backed-up FAT microSD card, put legally obtained V3 story files in
 `/games`, for example `games/zork1.z3`. No game data is included. The picker
 shows up to 24 readable `.z3` files with printable ASCII names, sorted by name.
-The header version is checked; Bocfel performs further validation. Select a
+The header version and 64-byte–128-KiB size are checked; Bocfel performs
+further validation. Select a
 story, enter commands with the touch keyboard and Enter, or use the directional,
 LOOK, INV, SAVE, LOAD and STATUS shortcuts. GPIO5/GPIO6 page backward/forward;
 touch OLDER/NEWER does the same. Hide/show the keyboard for a larger transcript.
 The transcript retains 128 wrapped lines. Non-ASCII display characters are
 replaced with `?`; the V3 status line is available through STATUS rather than
 permanently displayed. Restart the device after quitting or a fatal error to
-choose another story.
+choose another story. Bocfel's automatic undo history is limited to four
+snapshots to bound memory use.
+Interpreter `/ps` memory saves are also limited to four.
 
 SAVE and LOAD use the story's own save/restore commands. Select one of three
 slots in the dialog or CANCEL. A save is written to a new `.partN` beside the

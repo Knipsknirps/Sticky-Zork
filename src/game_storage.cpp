@@ -36,6 +36,19 @@ bool exists(const std::string &path, bool &present)
     present = false;
     return errno == ENOENT;
 }
+
+bool publish_new_file(const std::string &temp, const std::string &target)
+{
+#ifdef ESP_PLATFORM
+    // FatFs f_rename rejects an existing destination.
+    return std::rename(temp.c_str(), target.c_str()) == 0;
+#else
+    // POSIX rename replaces an existing destination; link does not.
+    if (link(temp.c_str(), target.c_str()) != 0) return false;
+    std::remove(temp.c_str());
+    return true;
+#endif
+}
 }
 
 StoryScan scan_stories(const std::string &directory)
@@ -59,7 +72,8 @@ StoryScan scan_stories(const std::string &directory)
         const std::string name(entry->d_name);
         const std::string path = directory + "/" + name;
         struct stat info = {};
-        if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) continue;
+        if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) ||
+            info.st_size < 64 || info.st_size > 128 * 1024) continue;
         std::FILE *file = std::fopen(path.c_str(), "rb");
         if (!file) continue;
         const int version = std::fgetc(file);
@@ -128,7 +142,7 @@ bool GameStorage::finish_save(bool success, std::string &error)
     }
     bool present = true;
     if (success && (!exists(pending_final_, present) || present ||
-                    std::rename(pending_temp_.c_str(), pending_final_.c_str()) != 0)) {
+                    !publish_new_file(pending_temp_, pending_final_))) {
         success = false;
     }
     if (!success) {

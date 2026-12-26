@@ -16,6 +16,7 @@ int main(int argc, char **argv)
     auto file = [&](const char *name, char first) {
         std::ofstream out(root / name, std::ios::binary);
         out.put(first);
+        out << std::string(63, '\0');
     };
     file("b.Z3", 3);
     file("a.z3", 3);

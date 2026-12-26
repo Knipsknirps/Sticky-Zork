@@ -25,7 +25,8 @@ list(FILTER BOCFEL_SOURCES EXCLUDE REGEX "/glkstart\\.cpp$")
 add_library(sticky_game_bocfel OBJECT ${BOCFEL_SOURCES})
 target_compile_features(sticky_game_bocfel PRIVATE cxx_std_17)
 target_compile_definitions(sticky_game_bocfel PRIVATE
-    ZTERP_NO_CURSES STICKY_BOCFEL_BRIDGE main=bocfel_main)
+    ZTERP_NO_CURSES ZTERP_NO_CHEAT ZTERP_NO_WATCHPOINTS
+    STICKY_BOCFEL_BRIDGE STICKY_TOUCH_GAME main=bocfel_main)
 
 add_library(sticky_game_sim SHARED game_simulator.cpp ../../src/game_ui.cpp
     ../../src/game_storage.cpp ../../components/adventure_ui/adventure_ui.cpp

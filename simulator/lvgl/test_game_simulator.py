@@ -2,6 +2,7 @@ import ctypes
 import pathlib
 import shutil
 import struct
+import subprocess
 import sys
 import time
 import unittest
@@ -25,6 +26,8 @@ def create_story(path):
     code = bytes([
         0xB2, 0x35, 0x51, 0xC6, 0x85, 0xBB,
         0xE4, 0x0F, 0x03, 0x00, 0x03, 0x40,
+        0xD0, 0x1F, 0x03, 0x00, 0x01, 0x10,
+        0x41, 0x10, ord("r"), 0xD7,  # initial r restores an existing save
         0xB5, 0xC4, 0xBA, 0xBA,
         0xE4, 0x0F, 0x03, 0x00, 0x03, 0x40,
         0xD0, 0x1F, 0x03, 0x00, 0x01, 0x10,
@@ -93,10 +96,127 @@ class GameSimulatorTest(unittest.TestCase):
             self.assertEqual(sim.sim_game_input(), b"q")
             tap(550, 310)
             wait(5)
+            result = subprocess.run([sys.executable, __file__, "--restart", str(root.resolve())],
+                                    text=True, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         finally:
             sim.sim_game_close()
             shutil.rmtree(root, ignore_errors=True)
 
+    def test_failed_slots_preserve_existing_files(self):
+        for case in ("occupied", "corrupt"):
+            result = subprocess.run([sys.executable, __file__, "--" + case],
+                                    text=True, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+def run_failure(case):
+    root = ROOT / ("game-test-" + case)
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir()
+    story_path = root / "test.z3"
+    create_story(story_path)
+    if case == "corrupt":
+        story = bytearray(story_path.read_bytes())
+        story[0x450:0x453] = bytes([0xB6, 0xC2, 0xBA])  # restore; quit on failure
+        story_path.write_bytes(story)
+    save = root / "test.z3.save1"
+    save.write_bytes(b"keep this invalid save")
+    sim = ctypes.CDLL(str(LIBRARY.resolve()))
+    sim.sim_game_init.argtypes = [ctypes.c_char_p]
+    sim.sim_game_step.argtypes = [ctypes.c_uint]
+    sim.sim_game_pointer.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    sim.sim_game_slot_rect.argtypes = [ctypes.c_uint, ctypes.POINTER(ctypes.c_int)]
+    sim.sim_game_text.restype = ctypes.c_char_p
+    assert sim.sim_game_init(str(root.resolve()).encode()) == 1
+
+    def tick_until(phase):
+        for _ in range(500):
+            sim.sim_game_step(20)
+            if sim.sim_game_phase() == phase:
+                return
+            time.sleep(0.002)
+        raise AssertionError((phase, sim.sim_game_phase(), sim.sim_game_text()))
+
+    def tap(x, y):
+        sim.sim_game_pointer(x, y, 1)
+        sim.sim_game_step(50)
+        sim.sim_game_pointer(x, y, 0)
+        sim.sim_game_step(50)
+
+    try:
+        sim.sim_game_step(100)
+        tap(150, 100)
+        if case == "occupied":
+            tick_until(2)
+            tap(660, 337)
+            tick_until(3)
+        else:
+            tick_until(4)
+        sim.sim_game_step(100)
+        rect = (ctypes.c_int * 4)()
+        sim.sim_game_slot_rect(1, rect)
+        tap((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+        tick_until(5)
+        assert save.read_bytes() == b"keep this invalid save"
+        assert not (root / "test.z3.part1").exists()
+        if case == "occupied":
+            assert b"Slot occupied" in sim.sim_game_text(), sim.sim_game_text()
+        else:
+            assert b"error" in sim.sim_game_text().lower(), sim.sim_game_text()
+    finally:
+        sim.sim_game_close()
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def run_restart(root):
+    sim = ctypes.CDLL(str(LIBRARY.resolve()))
+    sim.sim_game_init.argtypes = [ctypes.c_char_p]
+    sim.sim_game_step.argtypes = [ctypes.c_uint]
+    sim.sim_game_pointer.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    sim.sim_game_slot_rect.argtypes = [ctypes.c_uint, ctypes.POINTER(ctypes.c_int)]
+    sim.sim_game_input.restype = ctypes.c_char_p
+    assert sim.sim_game_init(str(root).encode()) == 1
+
+    def wait(phase):
+        for _ in range(500):
+            sim.sim_game_step(20)
+            if sim.sim_game_phase() == phase:
+                return
+            time.sleep(0.002)
+        raise AssertionError((phase, sim.sim_game_phase()))
+
+    def tap(x, y):
+        sim.sim_game_pointer(x, y, 1)
+        sim.sim_game_step(50)
+        sim.sim_game_pointer(x, y, 0)
+        sim.sim_game_step(50)
+
+    try:
+        sim.sim_game_step(100)
+        tap(150, 100)
+        wait(2)
+        tap(240, 245)
+        assert sim.sim_game_input() == b"r"
+        tap(550, 310)
+        wait(4)
+        sim.sim_game_step(100)
+        rect = (ctypes.c_int * 4)()
+        sim.sim_game_slot_rect(1, rect)
+        tap((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+        wait(2)
+        tap(90, 245)
+        assert sim.sim_game_input() == b"q"
+        tap(550, 310)
+        wait(5)
+    finally:
+        sim.sim_game_close()
+
 
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) == 2 and sys.argv[1] in ("--occupied", "--corrupt"):
+        run_failure(sys.argv[1][2:])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--restart":
+        run_restart(pathlib.Path(sys.argv[2]))
+    else:
+        unittest.main()

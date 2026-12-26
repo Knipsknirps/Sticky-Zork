@@ -69,9 +69,9 @@ bool start(void *, unsigned index)
     storage.reset(new GameStorage(story_path));
     phase = 1;
     interpreter = std::thread([] {
-        char program[] = "bocfel", no_config[] = "-C";
-        char *args[] = {program, no_config, &story_path[0], nullptr};
-        const int result = bocfel_main(3, args);
+        char program[] = "bocfel", no_config[] = "-C", undo_limit[] = "-u4";
+        char *args[] = {program, no_config, undo_limit, &story_path[0], nullptr};
+        const int result = bocfel_main(4, args);
         sticky_bocfel::flush();
         post(Type::Finished, result ? "\n[Interpreter failed]\n" : "\n[Interpreter finished]\n");
     });

@@ -67,8 +67,9 @@ void worker(void *)
 {
     char program[] = "bocfel";
     char no_config[] = "-C";
-    char *args[] = {program, no_config, &selected_story[0], nullptr};
-    int result = bocfel_main(3, args);
+    char undo_limit[] = "-u4";
+    char *args[] = {program, no_config, undo_limit, &selected_story[0], nullptr};
+    int result = bocfel_main(4, args);
     sticky_bocfel::flush();
     char message[100];
     std::snprintf(message, sizeof(message), "\n[Interpreter stopped: %d. Restart device.]\n", result);
@@ -211,7 +212,7 @@ std::size_t read(void *buffer, std::size_t length)
         post(EventType::Input);
         Reply reply = {};
         xQueueReceive(replies, &reply, portMAX_DELAY);
-        std::snprintf(input_buffer, sizeof(input_buffer), "%s\n", reply.text);
+        std::snprintf(input_buffer, sizeof(input_buffer), "%.78s\n", reply.text);
         input_length = std::strlen(input_buffer);
         input_position = 0;
     }

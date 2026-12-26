@@ -1645,5 +1645,9 @@ void init_stack(bool first_run)
 
     // Free all /ps save states.
     save_stacks[SaveStackType::User].clear();
+#ifdef STICKY_TOUCH_GAME
+    save_stacks[SaveStackType::User].max = 4;
+#else
     save_stacks[SaveStackType::User].max = 25;
+#endif
 }
