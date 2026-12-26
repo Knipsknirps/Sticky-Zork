@@ -9,11 +9,12 @@ struct HeapRegionList {
     bool truncated;
 };
 
-inline bool collect_heap_region(walker_heap_into_t, walker_block_info_t block, void *data)
+inline bool collect_heap_region(walker_heap_into_t heap, walker_block_info_t, void *data)
 {
     auto &regions = *static_cast<HeapRegionList *>(data);
     if (regions.count < sizeof(regions.addresses) / sizeof(regions.addresses[0])) {
-        regions.addresses[regions.count++] = reinterpret_cast<intptr_t>(block.ptr);
+        // A DMA pool may be nested inside a parent heap's first block.
+        regions.addresses[regions.count++] = heap.start;
     } else {
         regions.truncated = true;
     }
@@ -34,7 +35,7 @@ inline bool check_game_heap(const char *stage)
             heap_caps_walk(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, collect_heap_region, &regions);
             for (unsigned i = 0; i < regions.count; ++i) {
                 const bool valid = heap_caps_check_integrity_addr(regions.addresses[i], true);
-                ESP_LOGI("sticky_heap", "internal region containing 0x%08lx: %s",
+                ESP_LOGI("sticky_heap", "internal region at 0x%08lx: %s",
                          static_cast<unsigned long>(regions.addresses[i]), valid ? "OK" : "FAIL");
             }
             if (regions.truncated) ESP_LOGE("sticky_heap", "Internal region list truncated");

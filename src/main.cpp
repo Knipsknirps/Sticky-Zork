@@ -10,6 +10,10 @@
 #include "esp_private/startup_internal.h"
 #include "esp_rom_sys.h"
 
+#ifdef STICKY_QEMU_HEAP_TEST
+#include "esp_private/esp_psram_extram.h"
+#endif
+
 extern "C" void sticky_early_heap_check(const char *stage)
 {
     const bool internal = heap_caps_check_integrity(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, true);
@@ -45,6 +49,13 @@ extern "C" void app_main()
     constexpr uintptr_t qemu_signature_register = DR_REG_APB_CTRL_BASE + 0x3f8;
     if (REG_READ(qemu_signature_register) == 0x51454d55) {
         ESP_LOGI(tag, "QEMU detected: physical display, touch and SD are not simulated");
+#ifdef STICKY_QEMU_HEAP_TEST
+        if (esp_psram_extram_reserve_dma_pool(8192) != ESP_OK) {
+            ESP_LOGE(tag, "QEMU DMA pool reservation failed");
+            return;
+        }
+        sticky_early_heap_check("after QEMU DMA pool");
+#endif
 #ifdef STICKY_SERIAL_INTERPRETER
         char program[] = "bocfel";
         char version[] = "-v";

@@ -35,6 +35,7 @@ GAME_HEAP_EXPECTED = (
     "sticky_heap early after v6 patches: internal=OK",
     "sticky_heap early after constructors: internal=OK",
     "sticky_heap early app_main entry: internal=OK",
+    "sticky_heap early after QEMU DMA pool: internal=OK",
 )
 
 
