@@ -18,6 +18,7 @@
 #include "sticky_bridge.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -54,6 +55,8 @@ char output_buffer[192];
 std::size_t output_length;
 char input_buffer[80];
 std::size_t input_length, input_position;
+std::atomic<bool> card_lost{false};
+bool touch_error_reported;
 
 void post(EventType type, const char *text = "")
 {
@@ -81,7 +84,7 @@ void worker(void *)
 
 bool start_story(void *, unsigned index)
 {
-    if (index >= stories.names.size() || gpio_get_level(card_detect) != 0) return false;
+    if (index >= stories.names.size() || card_lost.load() || gpio_get_level(card_detect) != 0) return false;
     selected_story = std::string(game_dir) + "/" + stories.names[index];
     storage.reset(new GameStorage(selected_story));
     if (xTaskCreate(worker, "bocfel", 32768, nullptr, 3, nullptr) != pdPASS) {
@@ -121,6 +124,12 @@ void read_touch(lv_indev_t *, lv_indev_data_t *data)
 {
     GTPoint points[GT911::kMaxTouchPoints] = {};
     const int count = touch->read_points(points);
+    if (count < 0 && !touch_error_reported) {
+        ESP_LOGE(tag, "Touch read failed");
+        touch_error_reported = true;
+    } else if (count >= 0) {
+        touch_error_reported = false;
+    }
     if (count > 0) {
         const TouchPosition position = touch_to_screen(points[0].x, points[0].y);
         data->point.x = position.x;
@@ -157,6 +166,8 @@ void refresh_worker(void *)
             have_frame = false;
             updates = 0;
             ESP_LOGE(tag, "Display refresh failed: %s", esp_err_to_name(error));
+            vTaskDelay(pdMS_TO_TICKS(500));
+            xTaskNotifyGive(refresh_task);
         }
     }
 }
@@ -235,7 +246,8 @@ bool choose_file(FilePurpose purpose, FileMode mode, std::string &path)
     if (!reply.choice) return false;
     std::string error;
     bool ok = false;
-    if (gpio_get_level(card_detect) != 0) {
+    if (gpio_get_level(card_detect) != 0) card_lost.store(true);
+    if (card_lost.load()) {
         error = "Card removed; restart after reinserting.";
     } else if (mode == FileMode::Write) {
         ok = storage->prepare_save(reply.choice, path, error);
@@ -252,7 +264,8 @@ bool choose_file(FilePurpose purpose, FileMode mode, std::string &path)
 bool finish_save(bool success)
 {
     std::string error;
-    const bool ok = storage->finish_save(success, error);
+    if (gpio_get_level(card_detect) != 0) card_lost.store(true);
+    const bool ok = storage->finish_save(success, error, !card_lost.load());
     if (!ok) {
         const std::string message = "\n[" + error + "]\n";
         post(EventType::Output, message.c_str());
@@ -305,6 +318,7 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
         poll_button(button_up, up, true);
         poll_button(button_down, down, false);
         if (card_ready && gpio_get_level(card_detect) != 0 && !removed_reported) {
+            card_lost.store(true);
             ESP_LOGE(tag, "SD card removed; restart after reinserting");
             if (!selected_story.empty()) game_ui_output(ui, "\n[Card removed; restart after reinserting.]\n");
             removed_reported = true;

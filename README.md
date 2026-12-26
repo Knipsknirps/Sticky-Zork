@@ -135,7 +135,8 @@ validation**. Bluetooth is not enabled in this build.
 
 On a backed-up FAT microSD card, put legally obtained V3 story files in
 `/games`, for example `games/zork1.z3`. No game data is included. The picker
-shows up to 24 readable `.z3` files with printable ASCII names, sorted by name.
+examines at most 256 directory entries and shows up to 24 readable `.z3`
+files with printable ASCII names, sorted by name.
 The header version and 64-byte–128-KiB size are checked; Bocfel performs
 further validation. Select a
 story, enter commands with the touch keyboard and Enter, or use the directional,
@@ -157,6 +158,7 @@ and remove it on a computer before using that slot again. This is not a
 power-failure-atomic filesystem. Missing, invalid and full-card errors should
 be reported; check them on hardware. Do not remove the card while running:
 after removal, reinsert and restart. Back up saves before testing.
+Once removal is detected, further save/restore requests are refused until restart.
 
 Build the experimental app (octal PSRAM is required):
 

@@ -15,7 +15,7 @@ class GameStorage {
 public:
     explicit GameStorage(std::string story_path);
     bool prepare_save(unsigned slot, std::string &path, std::string &error);
-    bool finish_save(bool success, std::string &error);
+    bool finish_save(bool success, std::string &error, bool card_available = true);
     bool restore_path(unsigned slot, std::string &path, std::string &error) const;
 
 private:

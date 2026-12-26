@@ -61,11 +61,16 @@ StoryScan scan_stories(const std::string &directory)
     }
     bool truncated = false;
     bool failed = false;
+    unsigned scanned = 0;
     while (true) {
         errno = 0;
         const dirent *entry = readdir(dir);
         if (!entry) {
             failed = errno != 0;
+            break;
+        }
+        if (++scanned > 256) {
+            truncated = true;
             break;
         }
         if (!safe_story_name(entry->d_name)) continue;
@@ -89,7 +94,7 @@ StoryScan scan_stories(const std::string &directory)
     closedir(dir);
     if (failed) result.message = "Card read error. Restart with card inserted.";
     else if (result.names.empty()) result.message = "No readable V3 .z3 files in /games.";
-    else if (truncated) result.message = "Showing first 24 stories.";
+    else if (truncated) result.message = "List limited: first 256 entries, up to 24 stories.";
     else result.message = "Choose a V3 story";
     return result;
 }
@@ -134,10 +139,16 @@ bool GameStorage::prepare_save(unsigned slot, std::string &path, std::string &er
     return true;
 }
 
-bool GameStorage::finish_save(bool success, std::string &error)
+bool GameStorage::finish_save(bool success, std::string &error, bool card_available)
 {
     if (pending_temp_.empty()) {
         error = "No pending save.";
+        return false;
+    }
+    if (!card_available) {
+        pending_temp_.clear();
+        pending_final_.clear();
+        error = "Card removed; temporary file may remain. Restart.";
         return false;
     }
     bool present = true;

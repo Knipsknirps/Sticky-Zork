@@ -57,5 +57,9 @@ int main(int argc, char **argv)
     assert(!fs::exists(root / "a.z3.part2"));
     file("a.z3.part3", 'x');
     assert(!storage.prepare_save(3, path, error));
+    fs::remove(root / "a.z3.part3");
+    assert(storage.prepare_save(3, path, error));
+    assert(!storage.finish_save(false, error, false));
+    assert(fs::exists(root / "a.z3.part3"));
     fs::remove_all(root);
 }
