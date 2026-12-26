@@ -51,6 +51,7 @@ class GameSimulatorTest(unittest.TestCase):
         sim.sim_game_pointer.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
         sim.sim_game_text.restype = ctypes.c_char_p
         sim.sim_game_input.restype = ctypes.c_char_p
+        sim.sim_game_frame.restype = ctypes.POINTER(ctypes.c_ubyte)
         sim.sim_game_slot_rect.argtypes = [ctypes.c_uint, ctypes.POINTER(ctypes.c_int)]
         self.assertEqual(sim.sim_game_init(str(root.resolve()).encode()), 1)
 
@@ -76,6 +77,9 @@ class GameSimulatorTest(unittest.TestCase):
 
         try:
             sim.sim_game_step(100)
+            frame = ctypes.string_at(sim.sim_game_frame(), 800 * 480 * 3)
+            self.assertIn(b"\x00\x00\x00", frame)
+            self.assertIn(b"\xff\xff\xff", frame)
             tap(150, 100)  # first story
             wait(2)
             self.assertIn(b"hello", sim.sim_game_text())
@@ -104,7 +108,7 @@ class GameSimulatorTest(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
 
     def test_failed_slots_preserve_existing_files(self):
-        for case in ("occupied", "corrupt"):
+        for case in ("occupied", "corrupt", "burst"):
             result = subprocess.run([sys.executable, __file__, "--" + case],
                                     text=True, capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -116,7 +120,20 @@ def run_failure(case):
     root.mkdir()
     story_path = root / "test.z3"
     create_story(story_path)
-    if case == "corrupt":
+    if case == "burst":
+        story = bytearray(story_path.read_bytes())
+        story.extend(bytes(0x3000 - len(story)))
+        struct.pack_into(">H", story, 0x1A, len(story) // 2)
+        # 6,000 characters exceed the bounded output queue; "hello" follows.
+        word = struct.pack(">H", (6 << 10) | (6 << 5) | 6)
+        final = struct.pack(">H", 0x8000 | (6 << 10) | (6 << 5) | 6)
+        code = b"\xb2" + word * 1999 + final + bytes([
+            0xBB, 0xB2, 0x35, 0x51, 0xC6, 0x85, 0xBB,
+            0xE4, 0x0F, 0x03, 0x00, 0x03, 0x40, 0xBA,
+        ])
+        story[0x450:0x450 + len(code)] = code
+        story_path.write_bytes(story)
+    elif case == "corrupt":
         story = bytearray(story_path.read_bytes())
         story[0x450:0x453] = bytes([0xB6, 0xC2, 0xBA])  # restore; quit on failure
         story_path.write_bytes(story)
@@ -147,7 +164,13 @@ def run_failure(case):
     try:
         sim.sim_game_step(100)
         tap(150, 100)
-        if case == "occupied":
+        if case == "burst":
+            tick_until(2)
+            assert b"hello" in sim.sim_game_text(), sim.sim_game_text()
+            tap(660, 337)
+            tick_until(5)
+            return
+        elif case == "occupied":
             tick_until(2)
             tap(660, 337)
             tick_until(3)
@@ -214,7 +237,7 @@ def run_restart(root):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2 and sys.argv[1] in ("--occupied", "--corrupt"):
+    if len(sys.argv) == 2 and sys.argv[1] in ("--occupied", "--corrupt", "--burst"):
         run_failure(sys.argv[1][2:])
     elif len(sys.argv) == 3 and sys.argv[1] == "--restart":
         run_restart(pathlib.Path(sys.argv[2]))

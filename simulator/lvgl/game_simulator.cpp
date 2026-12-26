@@ -17,6 +17,7 @@ int bocfel_main(int argc, char **argv);
 namespace {
 constexpr int width = 800, height = 480;
 uint16_t pixels[width * height];
+uint8_t rgb[width * height * 3];
 lv_point_t pointer;
 bool pressed;
 GameUi *ui;
@@ -92,6 +93,15 @@ bool slot(void *, unsigned choice)
 
 void flush_display(lv_display_t *display, const lv_area_t *, uint8_t *)
 {
+    for (int i = 0; i < width * height; ++i) {
+        const unsigned color = pixels[i];
+        const unsigned r = (color >> 11) & 31;
+        const unsigned g = (color >> 5) & 63;
+        const unsigned b = color & 31;
+        const uint8_t value = r * 299U * 63U + g * 587U * 31U + b * 114U * 63U
+                              >= 500U * 31U * 63U ? 255 : 0;
+        rgb[i * 3] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = value;
+    }
     lv_display_flush_ready(display);
 }
 void read_pointer(lv_indev_t *, lv_indev_data_t *data)
@@ -203,6 +213,7 @@ void sim_game_pointer(int x, int y, int down)
 int sim_game_phase() { return phase; }
 const char *sim_game_text() { return game_ui_text(ui); }
 const char *sim_game_input() { return game_ui_input(ui); }
+const uint8_t *sim_game_frame() { return rgb; }
 void sim_game_slot_rect(unsigned slot, int *rect) { game_ui_slot_rect(ui, slot, rect); }
 void sim_game_close()
 {

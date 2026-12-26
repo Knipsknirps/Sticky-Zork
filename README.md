@@ -132,6 +132,8 @@ blocking touch handling. The E-Ink refresh worker coalesces frames. ESP-IDF
 arbitrates individual SPI transactions for the display and microSD card; their
 concurrent operation, timings, PSRAM use and stack headroom **need device
 validation**. Bluetooth is not enabled in this build.
+Medium-sized allocations prefer PSRAM; 64 KiB of internal memory is reserved
+for internal/DMA allocations, including task stacks.
 
 On a backed-up FAT microSD card, put legally obtained V3 story files in
 `/games`, for example `games/zork1.z3`. No game data is included. The picker
@@ -174,6 +176,12 @@ slots, restore after a restart, cancel, full card and removed-card handling.
 Watch the serial log at 115200 baud for allocation, stack and SPI errors.
 Display ghosting, refresh responsiveness, button behavior, actual Zork and long
 sessions are not established by the host tests.
+
+For an interactive native test, build the LVGL simulator as above and run
+`python3 simulator/lvgl/game_run.py /path/to/games`. It uses the same game
+screen, interpreter and save-slot policy, but host threads/storage instead of
+FreeRTOS, E-Ink and microSD. It writes save files beside the chosen story; use
+a backed-up test directory. This is not a hardware emulator.
 
 The bridge's native test generates a tiny independent V3 story at runtime and
 exercises text, command input and a Quetzal save/restore:
