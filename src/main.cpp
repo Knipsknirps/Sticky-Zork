@@ -20,6 +20,18 @@ extern "C" void sticky_early_heap_check(const char *stage)
     esp_rom_printf("sticky_heap early %s: internal=%s\n", stage, internal ? "OK" : "FAIL");
 }
 
+ESP_SYSTEM_INIT_FN(sticky_heap_after_heap_init, CORE, BIT(0), 101)
+{
+    sticky_early_heap_check("after heap init");
+    return ESP_OK;
+}
+
+ESP_SYSTEM_INIT_FN(sticky_heap_after_psram_init, CORE, BIT(0), 104)
+{
+    sticky_early_heap_check("after PSRAM heap registration");
+    return ESP_OK;
+}
+
 ESP_SYSTEM_INIT_FN(sticky_heap_before_constructors, CORE, BIT(0), 999)
 {
     sticky_early_heap_check("before constructors");
@@ -29,6 +41,12 @@ ESP_SYSTEM_INIT_FN(sticky_heap_before_constructors, CORE, BIT(0), 999)
 ESP_SYSTEM_INIT_FN(sticky_heap_after_constructors, SECONDARY, BIT(0), 000)
 {
     sticky_early_heap_check("after constructors");
+    return ESP_OK;
+}
+
+ESP_SYSTEM_INIT_FN(sticky_heap_after_secondary_init, SECONDARY, BIT(0), 999)
+{
+    sticky_early_heap_check("after secondary init");
     return ESP_OK;
 }
 #endif
