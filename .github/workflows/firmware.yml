@@ -47,7 +47,11 @@ jobs:
           IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-game.defaults' pio run -e sticky-game
           grep -q '^CONFIG_FATFS_LFN_HEAP=y$' sdkconfig.sticky-game
           grep -q '^CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536$' sdkconfig.sticky-game
+          grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC=y$' sdkconfig.sticky-game
+          grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=0x8$' sdkconfig.sticky-game
+          ! grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC=y$' sdkconfig.sticky-game
           ! grep -q '^CONFIG_BT_ENABLED=y$' sdkconfig.sticky-game
+          python3 -c 'from pathlib import Path; b=Path(".pio/build/sticky-game/firmware.bin").read_bytes(); assert b[0] == 0xe9 and int.from_bytes(b[12:14], "little") == 9 and int.from_bytes(b[28:32], "little") >= 256 and b[32:36] == bytes.fromhex("3254cdab") and b[80:112].split(bytes([0]))[0] == b"sticky_profile_v1" and len(b) <= 0x800000'
           cp components/bocfel/LICENSE .pio/build/sticky-game/BOCFEL-LICENSE
           cp third_party/lvgl-LICENSE .pio/build/sticky-game/LVGL-LICENSE
           cp third_party/sticky-bunny-LICENSE .pio/build/sticky-game/STICKY-BUNNY-LICENSE

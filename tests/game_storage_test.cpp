@@ -22,11 +22,26 @@ int main(int argc, char **argv)
     file("a.z3", 3);
     file("bad.z3", 5);
     file("not-z3.txt", 3);
+    {
+        std::ofstream short_file(root / "short.z3", std::ios::binary);
+        short_file.put(3);
+        std::ofstream large_file(root / "large.z3", std::ios::binary);
+        large_file.put(3);
+        large_file.seekp(128 * 1024);
+        large_file.put(0);
+    }
     fs::create_directory(root / "directory.z3");
     const StoryScan scan = scan_stories(root.string());
     assert(scan.names.size() == 2);
     assert(scan.names[0] == "a.z3" && scan.names[1] == "b.Z3");
     assert(scan_stories((root / "missing").string()).names.empty());
+    for (unsigned i = 0; i < 30; ++i) {
+        const auto name = std::to_string(i) + ".z3";
+        file(name.c_str(), 3);
+    }
+    const StoryScan limited = scan_stories(root.string());
+    assert(limited.names.size() == 24);
+    assert(limited.message.find("limited") != std::string::npos);
 
     GameStorage storage((root / "a.z3").string());
     std::string path, error;

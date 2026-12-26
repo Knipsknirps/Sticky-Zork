@@ -170,7 +170,10 @@ IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-
 
 The `sticky-touch-game-prototype` workflow artifact is an **app-only**
 `firmware.bin` plus licenses, not a full flash image. Install it in a compatible
-Launcher app slot; **never flash it at `0x0`**. With a backed-up card inserted,
+Sticky-Launcher app slot; **never flash it at `0x0`**. The build declares
+`sticky_profile_v1`, uses the Launcher's 8-MiB slot layout and reserves its
+RTC area; the declaration is not proof of hardware compatibility. Follow the
+Launcher installation instructions and back up the device first. With a backed-up card inserted,
 check picker, touch keyboard, page buttons, story commands, all three save
 slots, restore after a restart, cancel, full card and removed-card handling.
 Watch the serial log at 115200 baud for allocation, stack and SPI errors.

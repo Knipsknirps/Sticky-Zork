@@ -167,6 +167,12 @@ def run_failure(case):
         if case == "burst":
             tick_until(2)
             assert b"hello" in sim.sim_game_text(), sim.sim_game_text()
+            tap(660, 180)  # older transcript
+            assert b"hello" not in sim.sim_game_text(), sim.sim_game_text()
+            tap(745, 180)  # newer transcript
+            assert b"hello" in sim.sim_game_text(), sim.sim_game_text()
+            tap(660, 442)  # hide keyboard
+            tap(660, 442)  # show keyboard
             tap(660, 337)
             tick_until(5)
             return
