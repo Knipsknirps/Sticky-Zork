@@ -1,7 +1,12 @@
+set(sticky_requirements adventure_ui bocfel seeed_epaper gt911 esp_driver_gpio
+    esp_driver_spi esp_driver_i2c fatfs sdmmc esp_timer esp_driver_uart)
+if(SDKCONFIG MATCHES "sdkconfig\\.sticky-lvgl$")
+    list(APPEND sticky_requirements lvgl)
+endif()
+
 idf_component_register(
-    SRCS "main.cpp" "hardware_test.cpp" "graphics/canvas.cpp" "graphics/font.cpp"
-         "graphics/panel_image.cpp"
+    SRCS "main.cpp" "hardware_test.cpp" "lvgl_prototype.cpp"
+         "graphics/canvas.cpp" "graphics/font.cpp" "graphics/panel_image.cpp"
     INCLUDE_DIRS "." "graphics"
-    REQUIRES adventure_ui bocfel seeed_epaper gt911 esp_driver_gpio esp_driver_spi esp_driver_i2c
-             fatfs sdmmc esp_timer esp_driver_uart
+    REQUIRES ${sticky_requirements}
 )

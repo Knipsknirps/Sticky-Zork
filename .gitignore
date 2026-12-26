@@ -2,6 +2,9 @@
 build/
 sdkconfig
 sdkconfig.old
+sdkconfig.sticky
+sdkconfig.sticky-serial
+sdkconfig.sticky-lvgl
 managed_components/
 __pycache__/
 *.py[cod]

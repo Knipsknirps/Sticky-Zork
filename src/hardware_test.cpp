@@ -22,6 +22,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gt911.h"
+#ifdef STICKY_LVGL_PROTOTYPE
+#include "lvgl_prototype.h"
+#endif
 #include "panel_image.h"
 #include "sdmmc_cmd.h"
 
@@ -279,6 +282,14 @@ void run_hardware_test()
     if (!touch_ready) {
         ESP_LOGE(tag, "Touch initialization failed: %s", esp_err_to_name(error));
     }
+#ifdef STICKY_LVGL_PROTOTYPE
+    if (!touch_ready) {
+        return;
+    }
+    error = run_lvgl_prototype(panel, touch);
+    ESP_LOGE(tag, "LVGL prototype stopped: %s", esp_err_to_name(error));
+    return;
+#endif
     check_sd();
     error = refresh_screen();
     if (error != ESP_OK) {

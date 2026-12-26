@@ -36,6 +36,34 @@ GitHub Secret Scanning is available for this repository. The `CodeQL` workflow
 analyzes host-built C++ components and Bocfel; it does not cover the
 ESP-IDF-specific hardware paths. Its first run requires GitHub Actions approval.
 
+### LVGL keyboard hardware prototype
+
+The separate `sticky-lvgl` build is an experimental keyboard and E-Ink test, not
+a game. It uses LVGL 9.6.1 and the existing display and GT911 drivers. Touch a
+character, switch between letters and symbols, tap within the text to move the
+cursor, use Backspace, and hide/show the keyboard. Display updates are queued
+and may lag behind touch; partial refresh behavior and ghosting require testing
+on the physical device. No story file is required.
+
+Build the app image with:
+
+```sh
+SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-lvgl.defaults' pio run -e sticky-lvgl
+```
+
+The `sticky-lvgl-prototype` workflow artifact contains only `firmware.bin` for a
+Launcher app slot. It is not a full flash image and must not be written at
+`0x0`. The serial prototype and diagnostic remain separate builds.
+
+The [Sticky Playground registry](https://github.com/Seeed-Projects/reterminal-sticky-playground-registry)
+lists tested community projects. [Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny)
+(MIT) includes a touch keyboard for naming a pet and shares this project's
+canvas and hardware-driver heritage. [Sticky OS](https://github.com/Sticky-OS/sticky-os)
+(MIT) also includes a touch keyboard, but is built around Arduino and its own UI.
+[SolarOS](https://github.com/nilseuropa/solar_os) (Apache-2.0) has an on-screen
+keyboard coupled to its display, input-routing and session services. These are
+references, not code imported into the LVGL prototype.
+
 ## Architecture and roadmap
 
 1. ESP-IDF/PlatformIO foundation and hardware diagnostic, including the shared display/microSD SPI bus.
@@ -150,4 +178,5 @@ The repositories identify their collections as MIT-licensed. Do not assume that 
 
 - The board definition, display and touch drivers, logging header, canvas and font come from [reTerminal Sticky Bunny](https://github.com/limengdu/reTerminal_Sticky_Bunny/tree/084ad9c0218544e250f11d96a1de9061db9f1f0c); its MIT license is in [`third_party/sticky-bunny-LICENSE`](third_party/sticky-bunny-LICENSE).
 - The interpreter comes from [Bocfel](https://github.com/erkyrath/bocfel/tree/f3bab004d2c16be3f8000b82e4da9cb5f74d30dd), commit `f3bab004d2c16be3f8000b82e4da9cb5f74d30dd`; its MIT license is in [`components/bocfel/LICENSE`](components/bocfel/LICENSE).
+- The LVGL prototype uses [LVGL 9.6.1](https://github.com/lvgl/lvgl/tree/a57f5f6880774798fed780267f0c7f7ed28e4973), commit `a57f5f6880774798fed780267f0c7f7ed28e4973`; its MIT license is in [`third_party/lvgl-LICENSE`](third_party/lvgl-LICENSE).
 - Check story-file and trademark rights separately before redistribution. An MIT-licensed interpreter does not grant rights to the game data.

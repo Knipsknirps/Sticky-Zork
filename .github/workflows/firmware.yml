@@ -30,6 +30,11 @@ jobs:
         run: pio run -e sticky
       - name: Build serial interpreter prototype
         run: SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-serial.defaults' pio run -e sticky-serial
+      - name: Build LVGL keyboard prototype
+        run: |
+          SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-lvgl.defaults' pio run -e sticky-lvgl
+          cp third_party/lvgl-LICENSE .pio/build/sticky-lvgl/LVGL-LICENSE
+          cp third_party/sticky-bunny-LICENSE .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
       - name: Run host tests
         run: |
           c++ -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra -Werror -pedantic \
@@ -46,6 +51,9 @@ jobs:
             src/graphics/canvas.cpp src/graphics/font.cpp src/graphics/panel_image.cpp \
             tests/panel_image_test.cpp -o /tmp/sticky-zork-panel-tests
           /tmp/sticky-zork-panel-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src/graphics \
+            tests/rgb565_mono_test.cpp -o /tmp/sticky-zork-rgb565-tests
+          /tmp/sticky-zork-rgb565-tests
           c++ -std=c++17 -O1 -DZTERP_NO_CURSES -Dmain=bocfel_main \
             $(find components/bocfel -maxdepth 1 -name '*.cpp' ! -name glkstart.cpp | sort) \
             tests/bocfel_host_main.cpp -o /tmp/sticky-zork-bocfel
@@ -72,6 +80,16 @@ jobs:
         with:
           name: sticky-serial-prototype
           path: .pio/build/sticky-serial/firmware.bin
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Upload LVGL keyboard prototype app
+        uses: actions/upload-artifact@v6
+        with:
+          name: sticky-lvgl-prototype
+          path: |
+            .pio/build/sticky-lvgl/firmware.bin
+            .pio/build/sticky-lvgl/LVGL-LICENSE
+            .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
           include-hidden-files: true
           if-no-files-found: error
 
