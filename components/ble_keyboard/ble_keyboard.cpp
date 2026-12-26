@@ -450,6 +450,12 @@ static TimerHandle_t s_scan_timer = NULL;
 /* Delayed restart of the scan after a failed / closed connection */
 static TimerHandle_t  s_reconn_timer = NULL;
 
+/* One-shot timer that stops repeated idle scanning after five minutes.
+ * It is stopped while a keyboard is connected and restarted after a
+ * disconnect or from a fresh explicit scan. */
+#define BLE_IDLE_TIMEOUT_MS 300000
+static TimerHandle_t s_idle_timer = NULL;
+
 /* True between SCAN_START_COMPLETE and INQ_CMPL / SCAN_STOP_COMPLETE,
  * so a reconnect kick during an active scan does not issue a second
  * esp_ble_gap_start_scanning(). */
@@ -485,6 +491,20 @@ static inline void reconn_timer_kick(void)
     if (!s_reconn_timer) return;
     xTimerChangePeriod(s_reconn_timer,
                        pdMS_TO_TICKS(s_reconn_delay_ms), 0);
+}
+
+static inline void idle_timer_start(void)
+{
+    if (s_idle_timer) {
+        xTimerChangePeriod(s_idle_timer, pdMS_TO_TICKS(BLE_IDLE_TIMEOUT_MS), 0);
+    }
+}
+
+static inline void idle_timer_stop(void)
+{
+    if (s_idle_timer) {
+        xTimerStop(s_idle_timer, 0);
+    }
 }
 
 /* Periodic startup timer: safety net that re-registers the GAP
@@ -728,6 +748,7 @@ static TimerHandle_t    s_led_timer = NULL;
 static void start_reconnection(void);
 static void led_timer_cb(TimerHandle_t timer);
 static void reconn_timer_cb(TimerHandle_t timer);
+static void idle_timer_cb(TimerHandle_t timer);
 static void startup_timer_cb(TimerHandle_t timer);
 static void open_watchdog_cb(TimerHandle_t timer);
 static void open_watchdog_start(uint32_t duration_ms);
@@ -1065,6 +1086,7 @@ static void hidh_callback(void *handler_args, esp_event_base_t base,
             s_connected  = true;
             s_connecting = false;
             s_hidh_dev   = param->open.dev;
+            idle_timer_stop();
             const uint8_t *addr = esp_hidh_dev_bda_get(param->open.dev);
             const char *name = esp_hidh_dev_name_get(param->open.dev);
             if (name && name[0]) {
@@ -1185,6 +1207,7 @@ static void hidh_callback(void *handler_args, esp_event_base_t base,
         s_dev_bda_valid = false;
         ESP_LOGI(TAG, "HID device disconnected, reconnecting...");
         if (s_connect_cb) s_connect_cb(false);
+        idle_timer_start();
         /* Defer the next scan instead of jumping straight into
          * start_reconnection() here. Rationale: when the user rapidly
          * toggles the keyboard off/on, a fresh open stacked on top of
@@ -2049,6 +2072,16 @@ static void reconn_timer_cb(TimerHandle_t timer)
     start_reconnection();
 }
 
+static void idle_timer_cb(TimerHandle_t timer)
+{
+    (void)timer;
+    if (s_connected || s_disabled) return;
+    ESP_LOGI(TAG, "No keyboard connected for %u seconds; stopping Bluetooth",
+             (unsigned)(BLE_IDLE_TIMEOUT_MS / 1000));
+    notify_status("Bluetooth idle;\ntap BLE SCAN to retry");
+    ble_keyboard_disable();
+}
+
 /* Safety-net timer: fires periodically after init until scanning
  * starts or a connection is established.  Handles the (unlikely) case
  * where the initial set_scan_params or start_scanning fails silently. */
@@ -2258,6 +2291,7 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
     case ESP_GAP_BLE_SEC_REQ_EVT:
         ESP_LOGI(TAG, "Security request from peer");
         s_last_pairing_us = esp_timer_get_time();
+        idle_timer_start();
         open_watchdog_progress(OPEN_WATCHDOG_MS, "security request");
         esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
         break;
@@ -2275,6 +2309,7 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
                  (unsigned long)passkey);
         open_watchdog_progress(OPEN_WATCHDOG_PASSKEY_MS, "passkey shown");
         s_last_pairing_us = esp_timer_get_time();
+        idle_timer_start();
         if (s_passkey_cb) {
             s_passkey_cb(passkey);
         }
@@ -2290,6 +2325,7 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
                  (unsigned long)nc_num);
         open_watchdog_progress(OPEN_WATCHDOG_PASSKEY_MS, "numeric comparison");
         s_last_pairing_us = esp_timer_get_time();
+        idle_timer_start();
         if (s_passkey_cb) {
             s_passkey_cb(nc_num);
         }
@@ -2381,6 +2417,7 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
 
     case ESP_GAP_BLE_AUTH_CMPL_EVT:
         s_last_pairing_us = esp_timer_get_time();
+        idle_timer_start();
         if (param->ble_security.auth_cmpl.success) {
             ESP_LOGI(TAG, "BLE authentication success");
             /* Dismiss passkey overlay */
@@ -2573,6 +2610,9 @@ static void ble_init_task(void *arg)
     s_reconn_timer = xTimerCreate("reconn", pdMS_TO_TICKS(1000),
                                   pdFALSE, NULL, reconn_timer_cb);
 
+    s_idle_timer = xTimerCreate("ble_idle", pdMS_TO_TICKS(BLE_IDLE_TIMEOUT_MS),
+                                pdFALSE, NULL, idle_timer_cb);
+
     /* Create the open-watchdog timer (one-shot). See
      * s_open_watchdog_timer doc comment near the top of this file. */
     s_open_watchdog_timer = xTimerCreate("ble_open_wd",
@@ -2594,6 +2634,8 @@ static void ble_init_task(void *arg)
     s_subscribe_timer = xTimerCreate("ble_subscribe",
                                      pdMS_TO_TICKS(SUBSCRIBE_TIMEOUT_MS),
                                      pdFALSE, NULL, subscribe_timer_cb);
+
+    idle_timer_start();
 
     /* Reconnection will be started from the SCAN_PARAM_SET_COMPLETE_EVT
      * callback once scan parameters are ready. */
@@ -2806,6 +2848,7 @@ extern "C" void ble_keyboard_disable(void)
     if (s_scan_timer)          { xTimerStop(s_scan_timer,          0); }
     if (s_reconn_timer)        { xTimerStop(s_reconn_timer,        0); }
     if (s_startup_timer)       { xTimerStop(s_startup_timer,       0); }
+    idle_timer_stop();
     if (s_open_watchdog_timer) { xTimerStop(s_open_watchdog_timer, 0); }
     if (s_open_stuck_timer)    { xTimerStop(s_open_stuck_timer,    0); }
     s_force_close_on_open = false;
@@ -2846,6 +2889,7 @@ extern "C" void ble_keyboard_enable(void)
         ESP_LOGI(TAG, "Starting BLE (first keyboard scan)");
         s_disabled = false;
         notify_status("Searching for BLE keyboard...");
+        idle_timer_start();
         if (xTaskCreate(ble_bring_up_task, "ble_up", 4096, NULL, 3,
                         NULL) != pdPASS) {
             ESP_LOGE(TAG, "ble_up task creation failed");
@@ -2969,6 +3013,7 @@ extern "C" bool ble_keyboard_is_connected(void)
 extern "C" void ble_keyboard_start_scan(void)
 {
     if (s_disabled) return;
+    idle_timer_start();
     if (!s_connected && !s_connecting) {
         if (!s_scan_params_ready) {
             ESP_LOGW(TAG, "Scan params not ready yet, deferring scan");

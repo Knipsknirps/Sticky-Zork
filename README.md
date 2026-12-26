@@ -69,8 +69,9 @@ their Bluetooth address, in which case the selection may be requested again.
 Other national layouts are not supported. The UI updates
 connection and pairing status; bonds are stored in NVS for reconnects. This
 prototype continues scanning in 30-second rounds after a keyboard disconnects
-or is not found; it does not automatically turn Bluetooth off, which consumes
-power while it scans.
+or is not found. After five minutes without a connected keyboard, Bluetooth
+is stopped automatically to avoid prolonged power consumption. Tap **BLE Scan**
+again to restart it.
 
 The keyboard host is adapted from Draftling's MIT-licensed BLE component at
 [clackups/draftling at `99309e2`](https://github.com/clackups/draftling/tree/99309e2bfa803a99d58c453ea345e3c250abc59f/firmware/components/ble_keyboard).
