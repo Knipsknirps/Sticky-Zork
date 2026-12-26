@@ -451,10 +451,11 @@ static TimerHandle_t s_scan_timer = NULL;
 static TimerHandle_t  s_reconn_timer = NULL;
 
 /* One-shot timer that stops repeated idle scanning after five minutes.
- * It is stopped while a keyboard is connected and restarted after a
- * disconnect or from a fresh explicit scan. */
+ * It is started when BLE is enabled, stopped while connected, and
+ * restarted after a disconnect. Scan retries do not reset its deadline. */
 #define BLE_IDLE_TIMEOUT_MS 300000
 static TimerHandle_t s_idle_timer = NULL;
+static bool s_idle_shutdown_pending = false;
 
 /* True between SCAN_START_COMPLETE and INQ_CMPL / SCAN_STOP_COMPLETE,
  * so a reconnect kick during an active scan does not issue a second
@@ -749,6 +750,7 @@ static void start_reconnection(void);
 static void led_timer_cb(TimerHandle_t timer);
 static void reconn_timer_cb(TimerHandle_t timer);
 static void idle_timer_cb(TimerHandle_t timer);
+static void idle_shutdown_task(void *arg);
 static void startup_timer_cb(TimerHandle_t timer);
 static void open_watchdog_cb(TimerHandle_t timer);
 static void open_watchdog_start(uint32_t duration_ms);
@@ -2075,11 +2077,29 @@ static void reconn_timer_cb(TimerHandle_t timer)
 static void idle_timer_cb(TimerHandle_t timer)
 {
     (void)timer;
-    if (s_connected || s_disabled) return;
-    ESP_LOGI(TAG, "No keyboard connected for %u seconds; stopping Bluetooth",
-             (unsigned)(BLE_IDLE_TIMEOUT_MS / 1000));
-    notify_status("Bluetooth idle;\ntap BLE SCAN to retry");
-    ble_keyboard_disable();
+    if (s_connected || s_disabled ||
+        __atomic_load_n(&s_idle_shutdown_pending, __ATOMIC_ACQUIRE)) return;
+
+    __atomic_store_n(&s_idle_shutdown_pending, true, __ATOMIC_RELEASE);
+    if (xTaskCreate(idle_shutdown_task, "ble_idle_off", 4096, NULL, 3,
+                    NULL) != pdPASS) {
+        __atomic_store_n(&s_idle_shutdown_pending, false, __ATOMIC_RELEASE);
+        ESP_LOGE(TAG, "Cannot create Bluetooth idle shutdown task");
+        idle_timer_start();
+    }
+}
+
+static void idle_shutdown_task(void *arg)
+{
+    (void)arg;
+    if (!s_connected && !s_disabled) {
+        ESP_LOGI(TAG, "No keyboard connected for %u seconds; stopping Bluetooth",
+                 (unsigned)(BLE_IDLE_TIMEOUT_MS / 1000));
+        ble_keyboard_disable();
+        notify_status("Bluetooth idle;\ntap BLE SCAN to retry");
+    }
+    __atomic_store_n(&s_idle_shutdown_pending, false, __ATOMIC_RELEASE);
+    vTaskDelete(NULL);
 }
 
 /* Safety-net timer: fires periodically after init until scanning
@@ -2291,7 +2311,6 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
     case ESP_GAP_BLE_SEC_REQ_EVT:
         ESP_LOGI(TAG, "Security request from peer");
         s_last_pairing_us = esp_timer_get_time();
-        idle_timer_start();
         open_watchdog_progress(OPEN_WATCHDOG_MS, "security request");
         esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
         break;
@@ -2309,7 +2328,6 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
                  (unsigned long)passkey);
         open_watchdog_progress(OPEN_WATCHDOG_PASSKEY_MS, "passkey shown");
         s_last_pairing_us = esp_timer_get_time();
-        idle_timer_start();
         if (s_passkey_cb) {
             s_passkey_cb(passkey);
         }
@@ -2325,7 +2343,6 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
                  (unsigned long)nc_num);
         open_watchdog_progress(OPEN_WATCHDOG_PASSKEY_MS, "numeric comparison");
         s_last_pairing_us = esp_timer_get_time();
-        idle_timer_start();
         if (s_passkey_cb) {
             s_passkey_cb(nc_num);
         }
@@ -2417,7 +2434,6 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
 
     case ESP_GAP_BLE_AUTH_CMPL_EVT:
         s_last_pairing_us = esp_timer_get_time();
-        idle_timer_start();
         if (param->ble_security.auth_cmpl.success) {
             ESP_LOGI(TAG, "BLE authentication success");
             /* Dismiss passkey overlay */
@@ -3013,7 +3029,6 @@ extern "C" bool ble_keyboard_is_connected(void)
 extern "C" void ble_keyboard_start_scan(void)
 {
     if (s_disabled) return;
-    idle_timer_start();
     if (!s_connected && !s_connecting) {
         if (!s_scan_params_ready) {
             ESP_LOGW(TAG, "Scan params not ready yet, deferring scan");
