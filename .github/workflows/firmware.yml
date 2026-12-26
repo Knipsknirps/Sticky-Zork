@@ -95,6 +95,12 @@ jobs:
             $(find components/bocfel -maxdepth 1 -name '*.cpp' ! -name glkstart.cpp | sort) \
             tests/bocfel_host_main.cpp -o /tmp/sticky-zork-bocfel
           python3 tests/bocfel_smoke_test.py /tmp/sticky-zork-bocfel
+          mkdir -p build/bridge-test
+          c++ -std=c++17 -O1 -DZTERP_NO_CURSES -DSTICKY_BOCFEL_BRIDGE -Dmain=bocfel_main \
+            -I components/bocfel \
+            $(find components/bocfel -maxdepth 1 -name '*.cpp' ! -name glkstart.cpp | sort) \
+            tests/bocfel_bridge_test.cpp -o build/bridge-test/test
+          timeout 20 build/bridge-test/test build/bridge-test/test.z3 build/bridge-test/test.sav
       - name: Check firmware images
         run: |
           test -f .pio/build/sticky/bootloader.bin

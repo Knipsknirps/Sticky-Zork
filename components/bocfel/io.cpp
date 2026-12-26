@@ -15,6 +15,9 @@ extern "C" {
 }
 #else
 #include <iostream>
+#ifdef STICKY_BOCFEL_BRIDGE
+#include "sticky_bridge.h"
+#endif
 #endif
 
 #include "io.h"
@@ -110,6 +113,23 @@ IO::IO(const std::string *filename, Mode mode, Purpose purpose) :
             return glk_fileref_create_by_prompt(usage, filemode, 0);
         });
 #else
+#ifdef STICKY_BOCFEL_BRIDGE
+        std::string fn;
+        sticky_bocfel::FilePurpose bridge_purpose;
+        switch (m_purpose) {
+        case Purpose::Data: bridge_purpose = sticky_bocfel::FilePurpose::Data; break;
+        case Purpose::Save: bridge_purpose = sticky_bocfel::FilePurpose::Save; break;
+        case Purpose::Transcript: bridge_purpose = sticky_bocfel::FilePurpose::Transcript; break;
+        case Purpose::Input: bridge_purpose = sticky_bocfel::FilePurpose::Input; break;
+        default: throw OpenError();
+        }
+        const auto bridge_mode = m_mode == Mode::ReadOnly ? sticky_bocfel::FileMode::Read :
+            m_mode == Mode::WriteOnly ? sticky_bocfel::FileMode::Write : sticky_bocfel::FileMode::Append;
+        sticky_bocfel::flush();
+        if (!sticky_bocfel::choose_file(bridge_purpose, bridge_mode, fn) || fn.empty()) {
+            throw OpenError();
+        }
+#else
         std::string fn, prompt;
 
         switch (m_purpose) {
@@ -133,6 +153,7 @@ IO::IO(const std::string *filename, Mode mode, Purpose purpose) :
         if (!std::getline(std::cin, fn) || fn.empty()) {
             throw OpenError();
         }
+#endif
 
         m_type = Type::StandardIO;
         m_file = File(std::fopen(fn.c_str(), smode), true);
@@ -325,6 +346,13 @@ size_t IO::read(void *buf, size_t n)
 
         switch (m_type) {
         case Type::StandardIO:
+#ifdef STICKY_BOCFEL_BRIDGE
+            if (m_file.stdio.get() == stdin) {
+                sticky_bocfel::flush();
+                s = sticky_bocfel::read(buf, n - total);
+                break;
+            }
+#endif
             s = std::fread(buf, 1, n - total, m_file.stdio.get());
             break;
         case Type::Memory: {
@@ -385,6 +413,11 @@ size_t IO::write(const void *buf, size_t n)
 
     switch (m_type) {
     case Type::StandardIO: {
+#ifdef STICKY_BOCFEL_BRIDGE
+        if (m_file.stdio.get() == stdout) {
+            return sticky_bocfel::write(buf, n);
+        }
+#endif
         size_t s, total = 0;
 
         while (total < n && (s = std::fwrite(buf, 1, n - total, m_file.stdio.get())) > 0) {
@@ -652,6 +685,12 @@ long IO::filesize() const
 void IO::flush()
 {
     if (m_type == Type::StandardIO && (m_mode == Mode::WriteOnly || m_mode == Mode::Append)) {
+#ifdef STICKY_BOCFEL_BRIDGE
+        if (m_file.stdio.get() == stdout) {
+            sticky_bocfel::flush();
+            return;
+        }
+#endif
         std::fflush(m_file.stdio.get());
     }
 }

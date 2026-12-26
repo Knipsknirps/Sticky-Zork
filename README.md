@@ -124,6 +124,33 @@ references, not code imported into the LVGL prototype.
 
 ## Architecture and roadmap
 
+### Touch interpreter bridge (incomplete)
+
+An opt-in `STICKY_BOCFEL_BRIDGE` routes Bocfel's standard input, output,
+diagnostics and prompted file selection through callbacks declared in
+`components/bocfel/sticky_bridge.h`. It is not enabled by any firmware build:
+there is no touch game, story picker, or save dialog yet. The bridge's native
+test generates a tiny independent V3 story at runtime and exercises text,
+command input and a Quetzal save/restore; no Zork game data is included.
+
+The eventual adapter must marshal all LVGL access to its UI task, apply bounded
+backpressure without dropping output, handle cancellation and storage errors,
+and confirm overwrites before returning a save path. Bocfel opens selected saves
+with `wb`, so choosing an existing path immediately truncates it. The adapter
+must also address card removal and coordinate SD access with the display on
+their shared SPI bus. The native test does not validate these device concerns.
+
+Run the bridge test from the repository root:
+
+```sh
+mkdir -p build/bridge-test
+c++ -std=c++17 -O1 -DZTERP_NO_CURSES -DSTICKY_BOCFEL_BRIDGE -Dmain=bocfel_main \
+  -I components/bocfel \
+  $(find components/bocfel -maxdepth 1 -name '*.cpp' ! -name glkstart.cpp | sort) \
+  tests/bocfel_bridge_test.cpp -o build/bridge-test/test
+timeout 20 build/bridge-test/test build/bridge-test/test.z3 build/bridge-test/test.sav
+```
+
 1. ESP-IDF/PlatformIO foundation and hardware diagnostic, including the shared display/microSD SPI bus.
 2. [Bocfel](https://github.com/erkyrath/bocfel) as a separate interpreter component, with a Sticky-specific I/O adapter.
 3. Landscape reading view, touch keyboard, hardware-button scrolling, game menu and story selection.
