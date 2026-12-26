@@ -200,24 +200,8 @@ void apply_ble_key(const kb_event_t &key)
     const BleKeyTranslation translated = translate_ble_key(key, ble_key_state);
     switch (translated.action) {
     case BleKeyAction::Character:
-        {
-            const uint32_t characters[] = {translated.character, translated.second};
-            for (const uint32_t c : characters) {
-                if (!c) continue;
-                char text[4] = {};
-                if (c < 0x80) {
-                    text[0] = static_cast<char>(c);
-                } else if (c < 0x800) {
-                    text[0] = static_cast<char>(0xc0 | (c >> 6));
-                    text[1] = static_cast<char>(0x80 | (c & 0x3f));
-                } else {
-                    text[0] = static_cast<char>(0xe0 | (c >> 12));
-                    text[1] = static_cast<char>(0x80 | ((c >> 6) & 0x3f));
-                    text[2] = static_cast<char>(0x80 | (c & 0x3f));
-                }
-                lv_textarea_add_text(keyboard_ui->input, text);
-            }
-        }
+        keyboard_ui_insert_codepoint(keyboard_ui->input, translated.character);
+        if (translated.second) keyboard_ui_insert_codepoint(keyboard_ui->input, translated.second);
         break;
     case BleKeyAction::Backspace:
         lv_textarea_delete_char(keyboard_ui->input);

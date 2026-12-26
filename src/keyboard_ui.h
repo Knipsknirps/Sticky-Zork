@@ -15,3 +15,4 @@ struct KeyboardUi {
 };
 
 KeyboardUi *create_keyboard_ui();
+void keyboard_ui_insert_codepoint(lv_obj_t *input, uint32_t codepoint);

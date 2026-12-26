@@ -87,7 +87,7 @@ void sim_show_layout()
     lv_obj_remove_flag(ui->layout_us, LV_OBJ_FLAG_HIDDEN);
 }
 const char *sim_text() { return lv_textarea_get_text(ui->input); }
-void sim_add_text(const char *text) { lv_textarea_add_text(ui->input, text); }
+void sim_add_codepoint(uint32_t c) { keyboard_ui_insert_codepoint(ui->input, c); }
 int sim_input_has_glyph(uint32_t codepoint)
 {
     lv_font_glyph_dsc_t glyph = {};

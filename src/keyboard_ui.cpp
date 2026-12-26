@@ -147,4 +147,20 @@ KeyboardUi *create_keyboard_ui()
     return &ui;
 }
 
+void keyboard_ui_insert_codepoint(lv_obj_t *input, uint32_t c)
+{
+    char text[4] = {};
+    if (c < 0x80) {
+        text[0] = static_cast<char>(c);
+    } else if (c < 0x800) {
+        text[0] = static_cast<char>(0xc0 | (c >> 6));
+        text[1] = static_cast<char>(0x80 | (c & 0x3f));
+    } else {
+        text[0] = static_cast<char>(0xe0 | (c >> 12));
+        text[1] = static_cast<char>(0x80 | ((c >> 6) & 0x3f));
+        text[2] = static_cast<char>(0x80 | (c & 0x3f));
+    }
+    lv_textarea_add_text(input, text);
+}
+
 #endif

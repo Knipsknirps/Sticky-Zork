@@ -12,7 +12,7 @@ class KeyboardSimulatorTest(unittest.TestCase):
         sim.sim_text.restype = ctypes.c_char_p
         sim.sim_bluetooth_status.restype = ctypes.c_char_p
         sim.sim_input_has_glyph.argtypes = [ctypes.c_uint32]
-        sim.sim_add_text.argtypes = [ctypes.c_char_p]
+        sim.sim_add_codepoint.argtypes = [ctypes.c_uint32]
         sim.sim_hidden.restype = ctypes.c_int
         sim.sim_mode.restype = ctypes.c_int
         sim.sim_ready_events.restype = ctypes.c_uint
@@ -81,7 +81,8 @@ class KeyboardSimulatorTest(unittest.TestCase):
         self.assertEqual(sim.sim_text(), b"oqpen chestqQ1")
         for glyph in "äöüÄÖÜß€":
             self.assertTrue(sim.sim_input_has_glyph(ord(glyph)), glyph)
-        sim.sim_add_text("äöüß€".encode())
+        for glyph in "äöüß€":
+            sim.sim_add_codepoint(ord(glyph))
         self.assertIn("äöüß€", sim.sim_text().decode())
         sim.sim_show_layout()
         sim.sim_step(50)
