@@ -31,6 +31,22 @@ int main()
     assert(!ui.erase_command_character());
     assert(!ui.append_command_character('\n'));
 
+    for (char c : std::string("open chest")) {
+        assert(ui.append_command_character(c));
+    }
+    ui.set_command_cursor(4);
+    assert(ui.command_cursor() == 4);
+    assert(ui.erase_command_character());
+    assert(ui.command() == "ope chest");
+    assert(ui.append_command_character('n'));
+    assert(ui.command() == "open chest");
+    ui.set_command_cursor(0);
+    assert(!ui.erase_command_character());
+    ui.set_command_cursor(999);
+    assert(ui.command_cursor() == ui.command().size());
+    assert(ui.take_command() == "open chest");
+    assert(ui.command_cursor() == 0);
+
     for (std::size_t i = 0; i < AdventureUiModel::kMaxCommandLength; ++i) {
         assert(ui.append_command_character('x'));
     }

@@ -80,24 +80,37 @@ bool AdventureUiModel::append_command_character(char character)
         return false;
     }
 
-    command_.push_back(character);
+    command_.insert(command_.begin() + command_cursor_, character);
+    ++command_cursor_;
     return true;
 }
 
 bool AdventureUiModel::erase_command_character()
 {
-    if (command_.empty()) {
+    if (command_cursor_ == 0) {
         return false;
     }
 
-    command_.pop_back();
+    command_.erase(command_cursor_ - 1, 1);
+    --command_cursor_;
     return true;
+}
+
+void AdventureUiModel::set_command_cursor(std::size_t position)
+{
+    command_cursor_ = std::min(position, command_.size());
+}
+
+std::size_t AdventureUiModel::command_cursor() const
+{
+    return command_cursor_;
 }
 
 std::string AdventureUiModel::take_command()
 {
     std::string submitted = std::move(command_);
     command_.clear();
+    command_cursor_ = 0;
     scroll_offset_ = 0;
     return submitted;
 }

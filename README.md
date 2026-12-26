@@ -32,6 +32,10 @@ python3 -m unittest discover -s tests -p 'test_keyboard_mockups.py'
 
 The test also runs in GitHub Actions and checks that the checked-in BMPs match the generator.
 
+GitHub Secret Scanning is available for this repository. The `CodeQL` workflow
+analyzes host-built C++ components and Bocfel; it does not cover the
+ESP-IDF-specific hardware paths. Its first run requires GitHub Actions approval.
+
 ## Architecture and roadmap
 
 1. ESP-IDF/PlatformIO foundation and hardware diagnostic, including the shared display/microSD SPI bus.

@@ -19,6 +19,8 @@ public:
 
     bool append_command_character(char character);
     bool erase_command_character();
+    void set_command_cursor(std::size_t position);
+    std::size_t command_cursor() const;
     std::string take_command();
     std::string_view command() const;
 
@@ -31,4 +33,5 @@ private:
     std::vector<std::string> lines_;
     std::size_t scroll_offset_ = 0;
     std::string command_;
+    std::size_t command_cursor_ = 0;
 };
