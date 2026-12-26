@@ -16,7 +16,21 @@ The game screen uses the existing 800 × 480 landscape orientation. A reading vi
 
 The upper hardware page button scrolls back through the transcript; the lower one scrolls toward the latest output. There are no separate on-screen transcript scrolling buttons. The game menu provides **Save**, **Load**, **Help** and **Quit**. A start screen allows the player to choose a `.z3` story file from microSD. Interface labels and project documentation are in English.
 
-Concept mockups (800 × 480 monochrome BMP): [reading](docs/mockups/01-reading.bmp), [keyboard](docs/mockups/02-keyboard.bmp), [menu](docs/mockups/03-menu.bmp), and [story selection](docs/mockups/04-story-selection.bmp). The story names shown are examples, not bundled files.
+Concept mockups (800 × 480 monochrome BMP): [reading](docs/mockups/01-reading.bmp), keyboard [letters](docs/mockups/02-keyboard.bmp), [numbers](docs/mockups/02-keyboard-numbers.bmp) and [symbols](docs/mockups/02-keyboard-symbols.bmp), [menu](docs/mockups/03-menu.bmp), and [story selection](docs/mockups/04-story-selection.bmp). The story names shown are examples, not bundled files.
+
+The keyboard concept uses an English QWERTY layout, Shift, Backspace at the right of the letter rows, and switchable number and symbol layers. Tapping the command line is intended to position the caret for editing; Backspace removes the character before it. These are design proposals, not implemented controls.
+
+To regenerate the three keyboard mockups with a C++17 compiler (no additional image library required):
+
+```sh
+c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src/graphics \
+  tools/keyboard_mockup.cpp src/graphics/canvas.cpp src/graphics/font.cpp \
+  -o /tmp/sticky-keyboard-mockup
+/tmp/sticky-keyboard-mockup docs/mockups
+python3 -m unittest discover -s tests -p 'test_keyboard_mockups.py'
+```
+
+The test also runs in GitHub Actions and checks that the checked-in BMPs match the generator.
 
 ## Architecture and roadmap
 

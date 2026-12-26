@@ -10,6 +10,13 @@ permissions:
   contents: read
 
 jobs:
+  mockups:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check generated keyboard mockups
+        run: python3 -m unittest discover -s tests -p 'test_keyboard_mockups.py'
+
   build:
     runs-on: ubuntu-latest
     steps:
