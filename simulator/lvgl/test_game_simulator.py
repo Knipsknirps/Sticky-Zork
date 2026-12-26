@@ -85,6 +85,8 @@ class GameSimulatorTest(unittest.TestCase):
             self.assertIn(b"hello", sim.sim_game_text())
             tap(660, 337)  # LOOK
             wait(3)
+            tap(90, 245)   # keyboard taps outside the modal must not type ahead
+            self.assertEqual(sim.sim_game_input(), b"")
             tap_slot(1)
             wait(2)
             saved = root / "test.z3.save1"

@@ -89,6 +89,7 @@ void submit(GameUi *ui, const char *command)
 {
     if (!ui->waiting || !ui->callbacks.submit(ui->context, command)) return;
     ui->waiting = false;
+    lv_keyboard_set_textarea(ui->keyboard, nullptr);
     lv_obj_add_state(ui->input, LV_STATE_DISABLED);
     lv_label_set_text(ui->status, "Working...");
     game_ui_output(ui, "\n> ");
@@ -145,7 +146,7 @@ void build_game(GameUi *ui)
     lv_obj_set_style_border_color(ui->keyboard, lv_color_black(), LV_PART_ITEMS);
     lv_obj_set_style_border_width(ui->keyboard, 1, LV_PART_ITEMS);
     lv_obj_set_style_radius(ui->keyboard, 0, LV_PART_ITEMS);
-    lv_keyboard_set_textarea(ui->keyboard, ui->input);
+    lv_keyboard_set_textarea(ui->keyboard, nullptr);
     lv_obj_add_event_cb(ui->keyboard, keyboard_close, LV_EVENT_CANCEL, ui);
     lv_obj_add_event_cb(ui->keyboard, hide_confirm, LV_EVENT_VALUE_CHANGED, nullptr);
     // Hide the extra checkmark, retaining Enter.
@@ -266,6 +267,7 @@ void game_ui_output(GameUi *ui, const char *text)
 void game_ui_waiting(GameUi *ui)
 {
     ui->waiting = true;
+    lv_keyboard_set_textarea(ui->keyboard, ui->input);
     lv_obj_remove_state(ui->input, LV_STATE_DISABLED);
     lv_label_set_text(ui->status, "Enter");
 }
@@ -292,6 +294,7 @@ void game_ui_choose_slot(GameUi *ui, bool saving)
 void game_ui_finished(GameUi *ui, const char *message)
 {
     ui->waiting = false;
+    lv_keyboard_set_textarea(ui->keyboard, nullptr);
     lv_obj_add_state(ui->input, LV_STATE_DISABLED);
     game_ui_output(ui, message);
     lv_label_set_text(ui->status, "Restart");
