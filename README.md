@@ -139,9 +139,10 @@ the BLE keyboard host in idle mode; tap **BLE SCAN** in the game screen to turn
 Bluetooth on and scan for a keyboard. BLE input supports US-QWERTY characters,
 Shift/Caps Lock, Num Lock, keypad input, cursor movement, Backspace, Delete and
 Enter. During first pairing, the display shows the six-digit passkey to type on
-the keyboard. If a keyboard does not connect, BLE stops after five minutes; tap
-**BLE SCAN** again to retry. Bluetooth key events are marshalled to the LVGL task
-so the callback task never edits UI objects directly. BLE bond storage uses NVS.
+the keyboard. This branch does not yet include the separately tested five-minute
+BLE idle shutdown or the German layout selection from the keyboard prototype.
+Bluetooth key events are marshalled to the LVGL task so the callback task never
+edits UI objects directly. BLE bond storage uses NVS.
 Medium-sized allocations prefer PSRAM; 64 KiB of internal memory is reserved
 for internal/DMA allocations, including task stacks.
 
