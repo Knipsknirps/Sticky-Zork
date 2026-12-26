@@ -81,6 +81,10 @@ Lock, keypad entry, manual layout selection and German character input. The
 RK98RGB reports country code 0; automatic layout selection from a supported
 country code has not been tested on hardware.
 
+Known limitation: the Bluetooth prototype has rebooted during connection
+while processing a queued GATT request. The backtrace points to a buffer
+ownership bug in ESP-IDF 5.4.1; a fix has not yet been validated on the Sticky.
+
 The input font is a subset of Montserrat, distributed under the SIL Open Font
 License in `third_party/Montserrat-OFL.txt`.
 
