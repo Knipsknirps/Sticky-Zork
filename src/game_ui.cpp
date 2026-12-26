@@ -255,6 +255,7 @@ GameUi *game_ui_create(const StoryScan &stories, GameUiCallbacks callbacks, void
 
 void game_ui_output(GameUi *ui, const char *text)
 {
+    if (!ui->reading) return;
     std::string ascii;
     while (*text) {
         const unsigned char c = static_cast<unsigned char>(*text++);

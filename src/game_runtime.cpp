@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <string>
 
 int bocfel_main(int argc, char **argv);
@@ -85,10 +86,16 @@ void worker(void *)
 bool start_story(void *, unsigned index)
 {
     if (index >= stories.names.size() || card_lost.load() || gpio_get_level(card_detect) != 0) return false;
-    selected_story = std::string(game_dir) + "/" + stories.names[index];
-    storage.reset(new GameStorage(selected_story));
+    try {
+        selected_story = std::string(game_dir) + "/" + stories.names[index];
+        storage.reset(new GameStorage(selected_story));
+    } catch (const std::bad_alloc &) {
+        selected_story.clear();
+        return false;
+    }
     if (xTaskCreate(worker, "bocfel", 32768, nullptr, 1, nullptr) != pdPASS) {
         storage.reset();
+        selected_story.clear();
         return false;
     }
     return true;
@@ -309,7 +316,12 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
     if (!input) return ESP_ERR_NO_MEM;
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(input, read_touch);
-    ui = game_ui_create(stories, {start_story, submit_command, submit_slot}, nullptr);
+    try {
+        ui = game_ui_create(stories, {start_story, submit_command, submit_slot}, nullptr);
+    } catch (const std::bad_alloc &) {
+        ESP_LOGE(tag, "Insufficient memory for the game UI");
+        return ESP_ERR_NO_MEM;
+    }
     ESP_LOGI(tag, "UI ready; internal free %u, PSRAM free %u",
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
