@@ -155,7 +155,14 @@ further validation. Select a
 story, enter commands with the touch keyboard and Enter, or use the directional,
 LOOK, INV, SAVE, LOAD and STATUS shortcuts. GPIO5/GPIO6 page backward/forward;
 touch OLDER/NEWER does the same. Hide/show the keyboard for a larger transcript.
-The transcript retains 128 wrapped lines. Non-ASCII display characters are
+The transcript and input line use a larger font; hiding the keyboard shows more
+history. Partial display updates are limited to changed regions, with periodic
+full refreshes to limit ghosting. The panel enters standby after two seconds
+without an update. Because an E-Ink refresh takes time, touch presses that begin
+before the latest screen is displayed are ignored: tap once, wait for the
+visible result, and release before tapping again. Held keyboard keys do not
+repeat. Physical refresh speed, ghosting and power consumption require device
+validation. The transcript retains 128 wrapped lines. Non-ASCII display characters are
 replaced with `?`; the V3 status line is available through STATUS rather than
 permanently displayed. Restart the device after quitting or a fatal error to
 choose another story. Bocfel's automatic undo history is limited to four
@@ -191,15 +198,15 @@ slots, restore after a restart, cancel, full card and removed-card handling.
 Watch the serial log at 115200 baud for allocation, stack and SPI errors.
 It reports UI stack headroom and free memory once per minute and interpreter
 stack headroom when the interpreter exits.
-Built-in Bocfel patch tables use static storage to avoid their previous startup
-allocation burst; this change still needs verification on the Sticky.
+Built-in Bocfel patch tables use static storage; the game UI started on a Sticky
+without the previous early heap-check failure.
 This diagnostic build enables light heap poisoning and logs early boot and startup
 heap integrity checkpoints for internal RAM, PSRAM, and all registered heaps,
 including display, touch, and SD initialization. The symbol-bearing `firmware.elf` is included with the
 app image to decode any panic. A previous hardware build crashed while creating
-the LVGL display; the underlying corruption is still under investigation.
-Display ghosting, refresh responsiveness, button behavior, actual Zork and long
-sessions are not established by the host tests.
+the LVGL display; the underlying allocator behavior is not yet fully explained.
+Display ghosting, refresh responsiveness, button behavior and long sessions are
+not established by the host tests.
 
 For an interactive native test, build the LVGL simulator as above and run
 `python3 simulator/lvgl/game_run.py /path/to/games`. It uses the same game

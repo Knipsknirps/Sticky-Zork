@@ -230,6 +230,19 @@ int sim_game_phase() { return phase; }
 unsigned sim_game_yields() { return yield_count.load(); }
 const char *sim_game_text() { return game_ui_text(ui); }
 const char *sim_game_input() { return game_ui_input(ui); }
+void sim_game_output(const char *text) { game_ui_output(ui, text); }
+int sim_game_text_fits()
+{
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *reading = lv_obj_get_child(lv_screen_active(), 0);
+    lv_obj_t *input = lv_obj_get_child(lv_screen_active(), 1);
+    lv_area_t text_area, input_area;
+    lv_obj_get_coords(reading, &text_area);
+    lv_obj_get_coords(input, &input_area);
+    return text_area.y2 < input_area.y1 &&
+           lv_obj_get_style_text_font(reading, LV_PART_MAIN) == &lv_font_montserrat_24 &&
+           lv_obj_get_style_text_font(input, LV_PART_MAIN) == &lv_font_montserrat_24;
+}
 const uint8_t *sim_game_frame() { return rgb; }
 void sim_game_slot_rect(unsigned slot, int *rect) { game_ui_slot_rect(ui, slot, rect); }
 void sim_game_close()

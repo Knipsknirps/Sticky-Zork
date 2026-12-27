@@ -29,6 +29,19 @@ struct GameUi {
 
 namespace {
 constexpr unsigned per_page = 5;
+constexpr unsigned lines_with_keyboard = 5;
+constexpr unsigned lines_without_keyboard = 13;
+
+std::size_t transcript_width(std::string_view text, void *)
+{
+    std::size_t width = 0;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const auto letter = static_cast<unsigned char>(text[i]);
+        const auto next = i + 1 < text.size() ? static_cast<unsigned char>(text[i + 1]) : 0;
+        width += lv_font_get_glyph_width(&lv_font_montserrat_24, letter, next);
+    }
+    return width;
+}
 
 lv_obj_t *button(lv_obj_t *parent, int x, int y, int w, int h, const char *text,
                  lv_event_cb_t callback, void *data)
@@ -36,6 +49,8 @@ lv_obj_t *button(lv_obj_t *parent, int x, int y, int w, int h, const char *text,
     lv_obj_t *obj = lv_button_create(parent);
     lv_obj_set_pos(obj, x, y);
     lv_obj_set_size(obj, w, h);
+    lv_obj_set_style_bg_color(obj, lv_color_black(), LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(obj, lv_color_white(), LV_STATE_PRESSED);
     lv_obj_add_event_cb(obj, callback, LV_EVENT_CLICKED, data);
     lv_obj_t *label = lv_label_create(obj);
     lv_label_set_text(label, text);
@@ -46,11 +61,12 @@ lv_obj_t *button(lv_obj_t *parent, int x, int y, int w, int h, const char *text,
 
 void render_transcript(GameUi *ui)
 {
-    const auto lines = ui->transcript.visible_lines(ui->keyboard_visible ? 6 : 16);
+    const auto lines = ui->transcript.visible_lines(
+        ui->keyboard_visible ? lines_with_keyboard : lines_without_keyboard);
     std::string text;
-    for (const auto &line : lines) {
-        if (!text.empty()) text += '\n';
-        text += line;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (i) text += '\n';
+        text += lines[i];
     }
     lv_label_set_text(ui->reading, text.c_str());
 }
@@ -78,6 +94,7 @@ void keyboard_close(lv_event_t *event)
 void hide_confirm(lv_event_t *event)
 {
     auto *keyboard = lv_event_get_current_target_obj(event);
+    lv_buttonmatrix_set_button_ctrl_all(keyboard, LV_BUTTONMATRIX_CTRL_NO_REPEAT);
     const char *const *map = lv_keyboard_get_map_array(keyboard);
     unsigned count = 0;
     for (unsigned i = 0; map[i][0] != '\0'; ++i) {
@@ -129,7 +146,7 @@ void build_game(GameUi *ui)
     ui->reading = lv_label_create(ui->screen);
     lv_obj_set_pos(ui->reading, 12, 8);
     lv_obj_set_width(ui->reading, 600);
-    lv_obj_set_style_text_font(ui->reading, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(ui->reading, &lv_font_montserrat_24, 0);
     lv_label_set_text(ui->reading, "Starting interpreter...");
 
     ui->input = lv_textarea_create(ui->screen);
@@ -137,6 +154,13 @@ void build_game(GameUi *ui)
     lv_obj_set_size(ui->input, 600, 50);
     lv_textarea_set_one_line(ui->input, true);
     lv_textarea_set_max_length(ui->input, 78);
+    lv_obj_set_style_text_font(ui->input, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_bg_color(ui->input, lv_color_white(), 0);
+    lv_obj_set_style_border_color(ui->input, lv_color_black(), 0);
+    lv_obj_set_style_border_width(ui->input, 2, 0);
+    lv_obj_set_style_radius(ui->input, 0, 0);
+    lv_obj_set_style_border_color(ui->input, lv_color_black(), LV_STATE_DISABLED);
+    lv_obj_set_style_border_width(ui->input, 2, LV_STATE_DISABLED);
     lv_obj_set_style_anim_duration(ui->input, 0, LV_PART_CURSOR);
     lv_obj_add_state(ui->input, LV_STATE_DISABLED);
     lv_obj_add_event_cb(ui->input, ready, LV_EVENT_READY, ui);
@@ -146,12 +170,15 @@ void build_game(GameUi *ui)
     lv_obj_align(ui->keyboard, LV_ALIGN_TOP_LEFT, 10, 215);
     lv_obj_set_style_text_font(ui->keyboard, &lv_font_montserrat_24, LV_PART_ITEMS);
     lv_obj_set_style_bg_color(ui->keyboard, lv_color_white(), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(ui->keyboard, lv_color_black(), LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(ui->keyboard, lv_color_white(), LV_PART_ITEMS | LV_STATE_PRESSED);
     lv_obj_set_style_border_color(ui->keyboard, lv_color_black(), LV_PART_ITEMS);
     lv_obj_set_style_border_width(ui->keyboard, 1, LV_PART_ITEMS);
     lv_obj_set_style_radius(ui->keyboard, 0, LV_PART_ITEMS);
     lv_keyboard_set_textarea(ui->keyboard, nullptr);
     lv_obj_add_event_cb(ui->keyboard, keyboard_close, LV_EVENT_CANCEL, ui);
     lv_obj_add_event_cb(ui->keyboard, hide_confirm, LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_buttonmatrix_set_button_ctrl_all(ui->keyboard, LV_BUTTONMATRIX_CTRL_NO_REPEAT);
     // Hide the extra checkmark, retaining Enter.
     const char *const *map = lv_keyboard_get_map_array(ui->keyboard);
     unsigned count = 0;
@@ -280,7 +307,7 @@ void game_ui_output(GameUi *ui, const char *text)
         const unsigned char c = static_cast<unsigned char>(*text++);
         ascii += c >= 128 ? '?' : static_cast<char>(c);
     }
-    ui->transcript.append_text(ascii, 66);
+    ui->transcript.append_text_fitted(ascii, 590, transcript_width, nullptr);
     render_transcript(ui);
 }
 
@@ -289,7 +316,7 @@ void game_ui_waiting(GameUi *ui)
     ui->waiting = true;
     lv_keyboard_set_textarea(ui->keyboard, ui->input);
     lv_obj_remove_state(ui->input, LV_STATE_DISABLED);
-    lv_label_set_text(ui->status, "Enter");
+    lv_label_set_text(ui->status, "Tap; wait");
 }
 
 void game_ui_choose_slot(GameUi *ui, bool saving)
@@ -366,7 +393,7 @@ void game_ui_ble_passkey(GameUi *ui, bool visible, uint32_t passkey)
 void game_ui_scroll(GameUi *ui, bool older)
 {
     if (!ui->reading) return;
-    if (older) ui->transcript.scroll_older(5, ui->keyboard_visible ? 6 : 16);
+    if (older) ui->transcript.scroll_older(5, ui->keyboard_visible ? lines_with_keyboard : lines_without_keyboard);
     else ui->transcript.scroll_newer(5);
     render_transcript(ui);
 }

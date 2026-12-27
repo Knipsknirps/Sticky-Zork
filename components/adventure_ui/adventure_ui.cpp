@@ -7,7 +7,13 @@ AdventureUiModel::AdventureUiModel() : lines_(1) {}
 
 bool AdventureUiModel::append_text(std::string_view text, std::size_t columns)
 {
-    if (columns == 0) {
+    return append_text_fitted(text, columns, nullptr, nullptr);
+}
+
+bool AdventureUiModel::append_text_fitted(std::string_view text, std::size_t width,
+                                          MeasureText measure, void *context)
+{
+    if (width == 0) {
         return false;
     }
 
@@ -21,7 +27,10 @@ bool AdventureUiModel::append_text(std::string_view text, std::size_t columns)
         }
 
         std::string &line = lines_.back();
-        if (line.size() >= columns) {
+        line.push_back(character);
+        const std::size_t measured = measure ? measure(line, context) : line.size();
+        if (line.size() > 1 && measured > width) {
+            line.pop_back();
             if (character == ' ') {
                 start_new_line();
                 continue;
@@ -36,9 +45,8 @@ bool AdventureUiModel::append_text(std::string_view text, std::size_t columns)
             } else {
                 start_new_line();
             }
+            lines_.back().push_back(character);
         }
-
-        lines_.back().push_back(character);
     }
     return true;
 }

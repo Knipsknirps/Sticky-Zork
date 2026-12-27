@@ -50,6 +50,7 @@ class GameSimulatorTest(unittest.TestCase):
         sim.sim_game_step.argtypes = [ctypes.c_uint]
         sim.sim_game_pointer.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
         sim.sim_game_keyboard_action.argtypes = [ctypes.c_uint, ctypes.c_char]
+        sim.sim_game_output.argtypes = [ctypes.c_char_p]
         sim.sim_game_text.restype = ctypes.c_char_p
         sim.sim_game_input.restype = ctypes.c_char_p
         sim.sim_game_frame.restype = ctypes.POINTER(ctypes.c_ubyte)
@@ -86,6 +87,13 @@ class GameSimulatorTest(unittest.TestCase):
             tap(150, 100)  # first story
             wait(2)
             self.assertIn(b"hello", sim.sim_game_text())
+            sim.sim_game_output(b"\n" + b"W" * 100 + b"\nLAST LINE\n")
+            sim.sim_game_step(100)
+            self.assertIn(b"LAST LINE", sim.sim_game_text())
+            self.assertEqual(sim.sim_game_text_fits(), 1)
+            tap(660, 442)
+            self.assertEqual(sim.sim_game_text_fits(), 1)
+            tap(660, 442)
             for character in "loikx":
                 sim.sim_game_keyboard_action(0, character.encode())
             sim.sim_game_keyboard_action(1, b"\0")  # Backspace removes x
@@ -215,6 +223,7 @@ def run_failure(case):
         assert save.read_bytes() == b"keep this invalid save"
         assert not (root / "test.z3.part1").exists()
         if case == "occupied":
+            tap(660, 180)
             assert b"Slot occupied" in sim.sim_game_text(), sim.sim_game_text()
         else:
             assert b"error" in sim.sim_game_text().lower(), sim.sim_game_text()

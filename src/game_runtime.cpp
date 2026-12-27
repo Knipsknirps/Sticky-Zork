@@ -18,8 +18,10 @@
 #include "game_ui.h"
 #include "gt911.h"
 #include "heap_diagnostics.h"
+#include "mono_dirty.h"
 #include "rgb565_mono.h"
 #include "sticky_bridge.h"
+#include "touch_display_gate.h"
 
 #include <algorithm>
 #include <atomic>
@@ -70,6 +72,8 @@ std::size_t output_length;
 char input_buffer[80];
 std::size_t input_length, input_position;
 std::atomic<bool> card_lost{false};
+std::atomic<uint32_t> pending_frame{0};
+std::atomic<uint32_t> displayed_frame{0};
 bool touch_error_reported;
 bool ble_ready;
 BleKeyState ble_key_state;
@@ -249,6 +253,7 @@ void flush_display(lv_display_t *display, const lv_area_t *, uint8_t *pixels)
     xSemaphoreTake(image_lock, portMAX_DELAY);
     rgb565_to_panel_mono(reinterpret_cast<const uint16_t *>(pixels),
                          pending_image, width, height);
+    ++pending_frame;
     xSemaphoreGive(image_lock);
     xTaskNotifyGive(refresh_task);
     lv_display_flush_ready(display);
@@ -256,6 +261,7 @@ void flush_display(lv_display_t *display, const lv_area_t *, uint8_t *pixels)
 
 void read_touch(lv_indev_t *, lv_indev_data_t *data)
 {
+    static TouchDisplayGate gate;
     GTPoint points[GT911::kMaxTouchPoints] = {};
     const int count = touch->read_points(points);
     if (count < 0 && !touch_error_reported) {
@@ -264,7 +270,7 @@ void read_touch(lv_indev_t *, lv_indev_data_t *data)
     } else if (count >= 0) {
         touch_error_reported = false;
     }
-    if (count > 0) {
+    if (gate.update(count > 0, pending_frame.load() == displayed_frame.load())) {
         const TouchPosition position = touch_to_screen(points[0].x, points[0].y);
         data->point.x = position.x;
         data->point.y = position.y;
@@ -278,24 +284,50 @@ void refresh_worker(void *)
 {
     unsigned updates = 0;
     bool have_frame = false;
-    const seeed_epaper_area_t area = {0, 0, width, height};
+    bool awake = false;
     while (true) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        vTaskDelay(pdMS_TO_TICKS(150));
+        if (!ulTaskNotifyTake(pdTRUE, awake ? pdMS_TO_TICKS(2000) : portMAX_DELAY)) {
+            esp_err_t error = seeed_epaper_panel_standby(panel);
+            if (error != ESP_OK) {
+                ESP_LOGE(tag, "Display standby failed: %s", esp_err_to_name(error));
+                have_frame = false;
+                updates = 0;
+                xTaskNotifyGive(refresh_task);
+            }
+            awake = false;
+            continue;
+        }
+        vTaskDelay(pdMS_TO_TICKS(30));
         xSemaphoreTake(image_lock, portMAX_DELAY);
-        if (have_frame && std::memcmp(refresh_image, pending_image, mono_size) == 0) {
+        const uint32_t revision = pending_frame.load();
+        MonoDirtyArea dirty = {};
+        const bool changed = !have_frame || mono_dirty_area(refresh_image, pending_image, width, height, dirty);
+        if (!changed) {
+            displayed_frame.store(revision);
             xSemaphoreGive(image_lock);
             continue;
         }
+        const auto mode = updates % 12 == 0 ? SEEED_EPAPER_REFRESH_FULL : SEEED_EPAPER_REFRESH_PARTIAL;
+        if (mode == SEEED_EPAPER_REFRESH_FULL) dirty = {0, 0, width, height};
         std::memcpy(refresh_image, pending_image, mono_size);
         xSemaphoreGive(image_lock);
-        const auto mode = updates % 12 == 0 ? SEEED_EPAPER_REFRESH_FULL : SEEED_EPAPER_REFRESH_PARTIAL;
+        const seeed_epaper_area_t area = {static_cast<uint16_t>(dirty.x),
+                                         static_cast<uint16_t>(dirty.y),
+                                         static_cast<uint16_t>(dirty.width),
+                                         static_cast<uint16_t>(dirty.height)};
+        const uint8_t *pixels = refresh_image + dirty.y * (width / 8) + dirty.x / 8;
+        const int64_t started = esp_timer_get_time();
         esp_err_t error = seeed_epaper_panel_refresh_area(
-            panel, &area, refresh_image, width / 8, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB, mode);
-        if (error == ESP_OK) error = seeed_epaper_panel_standby(panel);
+            panel, &area, pixels, width / 8, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB, mode);
         if (error == ESP_OK) {
+            ESP_LOGI(tag, "Display %s %ux%u in %lld ms",
+                     mode == SEEED_EPAPER_REFRESH_FULL ? "full" : "partial",
+                     static_cast<unsigned>(area.width), static_cast<unsigned>(area.height),
+                     static_cast<long long>((esp_timer_get_time() - started) / 1000));
             have_frame = true;
+            awake = true;
             ++updates;
+            displayed_frame.store(revision);
         } else {
             have_frame = false;
             updates = 0;

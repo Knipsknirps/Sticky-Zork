@@ -190,6 +190,12 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src/graphics \
             tests/rgb565_mono_test.cpp -o /tmp/sticky-zork-rgb565-tests
           /tmp/sticky-zork-rgb565-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src/graphics \
+            tests/mono_dirty_test.cpp -o /tmp/sticky-zork-mono-dirty-tests
+          /tmp/sticky-zork-mono-dirty-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src \
+            tests/touch_display_gate_test.cpp -o /tmp/sticky-zork-touch-gate-tests
+          /tmp/sticky-zork-touch-gate-tests
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
             -I src -I components/ble_keyboard/include \
             tests/ble_keymap_test.cpp -o /tmp/sticky-zork-ble-keymap-tests
