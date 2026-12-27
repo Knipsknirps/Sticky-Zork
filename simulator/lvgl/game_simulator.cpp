@@ -230,6 +230,10 @@ int sim_game_phase() { return phase; }
 unsigned sim_game_yields() { return yield_count.load(); }
 const char *sim_game_text() { return game_ui_text(ui); }
 const char *sim_game_input() { return game_ui_input(ui); }
+const char *sim_game_input_placeholder()
+{
+    return lv_textarea_get_placeholder_text(lv_obj_get_child(lv_screen_active(), 1));
+}
 void sim_game_output(const char *text) { game_ui_output(ui, text); }
 int sim_game_text_fits()
 {

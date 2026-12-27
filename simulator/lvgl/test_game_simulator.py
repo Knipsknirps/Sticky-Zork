@@ -53,6 +53,7 @@ class GameSimulatorTest(unittest.TestCase):
         sim.sim_game_output.argtypes = [ctypes.c_char_p]
         sim.sim_game_text.restype = ctypes.c_char_p
         sim.sim_game_input.restype = ctypes.c_char_p
+        sim.sim_game_input_placeholder.restype = ctypes.c_char_p
         sim.sim_game_frame.restype = ctypes.POINTER(ctypes.c_ubyte)
         sim.sim_game_slot_rect.argtypes = [ctypes.c_uint, ctypes.POINTER(ctypes.c_int)]
         self.assertEqual(sim.sim_game_init(str(root.resolve()).encode()), 1)
@@ -113,17 +114,21 @@ class GameSimulatorTest(unittest.TestCase):
             sim.sim_game_keyboard_action(0, b"o")
             sim.sim_game_keyboard_action(2, b"\0")  # Delete
             self.assertEqual(sim.sim_game_input(), b"look")
-            sim.sim_game_keyboard_action(5, b"\0")  # Enter
+            tap(660, 337)  # LOOK submits the shortcut
+            self.assertEqual(sim.sim_game_input_placeholder(), b"Last: look")
             wait(3)
             tap(90, 245)   # keyboard taps outside the modal must not type ahead
             self.assertEqual(sim.sim_game_input(), b"")
             tap_slot(1)
             wait(2)
+            self.assertEqual(sim.sim_game_input_placeholder(), b"Last: look")
+            assert_idle_frame_stable()
             saved = root / "test.z3.save1"
             self.assertEqual(saved.read_bytes()[0:4], b"FORM")
             self.assertEqual(saved.read_bytes()[8:12], b"IFZS")
             tap(240, 245)  # r
             self.assertEqual(sim.sim_game_input(), b"r")
+            self.assertEqual(sim.sim_game_input_placeholder(), b"")
             tap(550, 310)  # enter
             wait(4)
             tap_slot(1)

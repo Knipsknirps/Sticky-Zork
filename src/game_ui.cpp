@@ -103,9 +103,9 @@ void hide_confirm(lv_event_t *event)
     if (count) lv_buttonmatrix_set_button_ctrl(keyboard, count - 1, LV_BUTTONMATRIX_CTRL_HIDDEN);
 }
 
-void submit(GameUi *ui, const char *command)
+bool submit(GameUi *ui, const char *command)
 {
-    if (!ui->waiting || !ui->callbacks.submit(ui->context, command)) return;
+    if (!ui->waiting || !ui->callbacks.submit(ui->context, command)) return false;
     ui->waiting = false;
     lv_keyboard_set_textarea(ui->keyboard, nullptr);
     lv_obj_add_state(ui->input, LV_STATE_DISABLED);
@@ -114,6 +114,15 @@ void submit(GameUi *ui, const char *command)
     game_ui_output(ui, command);
     game_ui_output(ui, "\n");
     lv_textarea_set_text(ui->input, "");
+    return true;
+}
+
+void input_changed(lv_event_t *event)
+{
+    auto *input = lv_event_get_current_target_obj(event);
+    if (lv_textarea_get_text(input)[0] && lv_textarea_get_placeholder_text(input)[0]) {
+        lv_textarea_set_placeholder_text(input, "");
+    }
 }
 
 void ready(lv_event_t *event)
@@ -126,7 +135,11 @@ void shortcut(lv_event_t *event)
 {
     auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
     const auto *text = static_cast<const char *>(lv_obj_get_user_data(lv_event_get_target_obj(event)));
-    submit(ui, text);
+    if (submit(ui, text)) {
+        char feedback[32];
+        std::snprintf(feedback, sizeof(feedback), "Last: %s", text);
+        lv_textarea_set_placeholder_text(ui->input, feedback);
+    }
 }
 
 void scroll_up(lv_event_t *event)
@@ -163,8 +176,10 @@ void build_game(GameUi *ui)
     lv_obj_set_style_border_width(ui->input, 2, LV_STATE_DISABLED);
     lv_obj_set_style_anim_duration(ui->input, 0, LV_PART_CURSOR);
     lv_obj_set_style_anim_duration(ui->input, 0, LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_text_color(ui->input, lv_color_black(), LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_add_state(ui->input, LV_STATE_DISABLED);
     lv_obj_add_event_cb(ui->input, ready, LV_EVENT_READY, ui);
+    lv_obj_add_event_cb(ui->input, input_changed, LV_EVENT_VALUE_CHANGED, nullptr);
 
     ui->keyboard = lv_keyboard_create(ui->screen);
     lv_obj_set_size(ui->keyboard, 600, 255);

@@ -155,6 +155,8 @@ further validation. Select a
 story, enter commands with the touch keyboard and Enter, or use the directional,
 LOOK, INV, SAVE, LOAD and STATUS shortcuts. GPIO5/GPIO6 page backward/forward;
 touch OLDER/NEWER does the same. Hide/show the keyboard for a larger transcript.
+An accepted shortcut is shown as `Last: ...` in the empty input field until
+typing resumes; it is a visual hint, not editable command text.
 The transcript and input line use a larger font; hiding the keyboard shows more
 history. Partial display updates are limited to changed regions, with periodic
 full refreshes to limit ghosting. The panel enters standby after two seconds
