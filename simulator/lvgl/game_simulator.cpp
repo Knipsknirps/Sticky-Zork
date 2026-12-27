@@ -265,6 +265,31 @@ int sim_game_slot_has_border()
            lv_color_to_u32(lv_obj_get_style_border_color(modal, LV_PART_MAIN)) ==
                lv_color_to_u32(lv_color_black());
 }
+int sim_game_dialog_fits()
+{
+    lv_obj_t *screen = lv_screen_active();
+    lv_obj_update_layout(screen);
+    lv_obj_t *modal = lv_obj_get_child(lv_obj_get_child(screen, -1), 0);
+    lv_obj_t *heading = lv_obj_get_child(modal, 0);
+    if (lv_obj_get_style_text_font(heading, LV_PART_MAIN) != &lv_font_montserrat_24) return 0;
+    lv_area_t bounds;
+    lv_obj_get_coords(modal, &bounds);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(modal); ++i) {
+        lv_obj_t *child = lv_obj_get_child(modal, i);
+        lv_area_t area;
+        lv_obj_get_coords(child, &area);
+        if (area.x1 < bounds.x1 || area.y1 < bounds.y1 ||
+            area.x2 > bounds.x2 || area.y2 > bounds.y2) return 0;
+        if (i != 0) {
+            lv_area_t text;
+            lv_obj_get_content_coords(child, &area);
+            lv_obj_get_coords(lv_obj_get_child(child, 0), &text);
+            if (text.x1 < area.x1 || text.y1 < area.y1 ||
+                text.x2 > area.x2 || text.y2 > area.y2) return 0;
+        }
+    }
+    return 1;
+}
 void sim_game_close()
 {
     {

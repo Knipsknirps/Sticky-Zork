@@ -120,6 +120,7 @@ class GameSimulatorTest(unittest.TestCase):
             self.assertEqual(sim.sim_game_input_placeholder(), b"Last: look")
             wait(3)
             self.assertEqual(sim.sim_game_slot_has_border(), 1)
+            self.assertEqual(sim.sim_game_dialog_fits(), 1)
             tap(90, 245)   # keyboard taps outside the modal must not type ahead
             self.assertEqual(sim.sim_game_input(), b"")
             tap_slot(1)
@@ -289,6 +290,8 @@ def run_failure(case):
         rect = (ctypes.c_int * 4)()
         sim.sim_game_slot_rect(1, rect)
         tap((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+        if case in ("occupied", "overwrite"):
+            assert sim.sim_game_dialog_fits() == 1
         if case == "overwrite":
             assert save.read_bytes() == b"keep this invalid save"
             tap(465, 240)

@@ -175,6 +175,11 @@ logged as `Touch ignored while display update pending`. Held keyboard keys do no
 repeat. Physical refresh speed, ghosting and power consumption require device
 validation. The transcript retains 128 wrapped lines. Non-ASCII display characters are
 replaced with `?`; the V3 status line is available through the `/status` command.
+The refresh worker periodically rechecks pending frames even without a wakeup.
+If a frame remains pending for 12 seconds, the serial log reports the worker
+phase, frame generations and stack headroom. Touch remains blocked until the
+latest frame is displayed; the log does not by itself establish the cause of a
+stalled hardware operation.
 Restart the device after a fatal interpreter error. Bocfel's automatic undo history is limited to four
 snapshots to bound memory use.
 Interpreter `/ps` memory saves are also limited to four.

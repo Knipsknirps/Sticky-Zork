@@ -61,6 +61,7 @@ QueueHandle_t events;
 QueueHandle_t replies;
 QueueHandle_t ble_events;
 SemaphoreHandle_t image_lock;
+SemaphoreHandle_t refresh_signal;
 TaskHandle_t refresh_task;
 seeed_epaper_panel_handle_t panel;
 GT911 *touch;
@@ -78,6 +79,19 @@ std::atomic<bool> card_lost{false};
 std::atomic<bool> quit_requested{false};
 std::atomic<uint32_t> pending_frame{0};
 std::atomic<uint32_t> displayed_frame{0};
+enum class RefreshPhase : uint8_t { Waiting, Standby, Preparing, Updating, Retrying };
+std::atomic<RefreshPhase> refresh_phase{RefreshPhase::Waiting};
+const char *refresh_phase_name(RefreshPhase phase)
+{
+    switch (phase) {
+    case RefreshPhase::Waiting: return "waiting";
+    case RefreshPhase::Standby: return "standby";
+    case RefreshPhase::Preparing: return "preparing";
+    case RefreshPhase::Updating: return "updating";
+    case RefreshPhase::Retrying: return "retrying";
+    }
+    return "unknown";
+}
 bool touch_error_reported;
 bool ble_ready;
 BleKeyState ble_key_state;
@@ -267,7 +281,7 @@ void flush_display(lv_display_t *display, const lv_area_t *, uint8_t *pixels)
                          pending_image, width, height);
     ++pending_frame;
     xSemaphoreGive(image_lock);
-    xTaskNotifyGive(refresh_task);
+    xSemaphoreGive(refresh_signal);
     lv_display_flush_ready(display);
 }
 
@@ -304,16 +318,23 @@ void refresh_worker(void *)
     RefreshPolicy policy;
     bool awake = false;
     while (true) {
-        if (!ulTaskNotifyTake(pdTRUE, awake ? pdMS_TO_TICKS(2000) : portMAX_DELAY)) {
-            esp_err_t error = seeed_epaper_panel_standby(panel);
-            if (error != ESP_OK) {
-                ESP_LOGE(tag, "Display standby failed: %s", esp_err_to_name(error));
-                policy.failed();
-                xTaskNotifyGive(refresh_task);
+        refresh_phase.store(RefreshPhase::Waiting);
+        const bool signaled = xSemaphoreTake(refresh_signal, pdMS_TO_TICKS(2000)) == pdTRUE;
+        if (!signaled && pending_frame.load() == displayed_frame.load()) {
+            if (awake) {
+                refresh_phase.store(RefreshPhase::Standby);
+                esp_err_t error = seeed_epaper_panel_standby(panel);
+                if (error != ESP_OK) {
+                    ESP_LOGE(tag, "Display standby failed: %s", esp_err_to_name(error));
+                    policy.failed();
+                    xSemaphoreGive(refresh_signal);
+                }
+                awake = false;
             }
-            awake = false;
             continue;
         }
+        if (!signaled) ESP_LOGW(tag, "Display wakeup missed; retrying pending frame");
+        refresh_phase.store(RefreshPhase::Preparing);
         vTaskDelay(pdMS_TO_TICKS(30));
         xSemaphoreTake(image_lock, portMAX_DELAY);
         const uint32_t revision = pending_frame.load();
@@ -336,6 +357,7 @@ void refresh_worker(void *)
                                          static_cast<uint16_t>(dirty.height)};
         const uint8_t *pixels = refresh_image + dirty.y * (width / 8) + dirty.x / 8;
         const int64_t started = esp_timer_get_time();
+        refresh_phase.store(RefreshPhase::Updating);
         esp_err_t error = seeed_epaper_panel_refresh_area(
             panel, &area, pixels, width / 8, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB, mode);
         if (error == ESP_OK) {
@@ -349,8 +371,9 @@ void refresh_worker(void *)
         } else {
             policy.failed();
             ESP_LOGE(tag, "Display refresh failed: %s", esp_err_to_name(error));
+            refresh_phase.store(RefreshPhase::Retrying);
             vTaskDelay(pdMS_TO_TICKS(500));
-            xTaskNotifyGive(refresh_task);
+            xSemaphoreGive(refresh_signal);
         }
     }
 }
@@ -475,9 +498,10 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
     pending_image = static_cast<uint8_t *>(heap_caps_malloc(mono_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     refresh_image = static_cast<uint8_t *>(heap_caps_malloc(mono_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     image_lock = xSemaphoreCreateMutex();
+    refresh_signal = xSemaphoreCreateBinary();
     events = xQueueCreate(12, sizeof(Event));
     replies = xQueueCreate(2, sizeof(Reply));
-    if (!render_buffer || !pending_image || !refresh_image || !image_lock || !events || !replies) {
+    if (!render_buffer || !pending_image || !refresh_image || !image_lock || !refresh_signal || !events || !replies) {
         ESP_LOGE(tag, "Insufficient memory for display or queues");
         return ESP_ERR_NO_MEM;
     }
@@ -521,6 +545,8 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
     unsigned up = 0, down = 0;
     bool removed_reported = false;
     TickType_t last_report = xTaskGetTickCount();
+    TickType_t pending_since = 0;
+    bool pending_warning = false;
     while (true) {
         process_events();
         if (ble_events) process_ble_events();
@@ -534,6 +560,19 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
         }
         lv_timer_handler();
         const TickType_t now = xTaskGetTickCount();
+        if (pending_frame.load() == displayed_frame.load()) {
+            pending_since = 0;
+            pending_warning = false;
+        } else if (!pending_since) {
+            pending_since = now;
+        } else if (!pending_warning && now - pending_since >= pdMS_TO_TICKS(12000)) {
+            ESP_LOGE(tag, "Display pending for 12s: phase=%s pending=%lu displayed=%lu worker stack free=%u",
+                     refresh_phase_name(refresh_phase.load()),
+                     static_cast<unsigned long>(pending_frame.load()),
+                     static_cast<unsigned long>(displayed_frame.load()),
+                     static_cast<unsigned>(uxTaskGetStackHighWaterMark(refresh_task)));
+            pending_warning = true;
+        }
         if (now - last_report >= pdMS_TO_TICKS(60000)) {
             last_report = now;
             ESP_LOGI(tag, "UI stack free %u, timer stack free %u, internal free %u, largest internal %u, PSRAM free %u",

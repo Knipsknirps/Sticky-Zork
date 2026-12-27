@@ -413,7 +413,7 @@ void choose_slot(lv_event_t *event)
         lv_obj_clean(ui->modal);
         lv_obj_t *label = lv_label_create(ui->modal);
         lv_label_set_text_fmt(label, "Slot %u is in use. Overwrite?", choice);
-        lv_obj_set_style_text_font(label, &lv_font_montserrat_16, 0);
+        lv_obj_set_style_text_font(label, &lv_font_montserrat_24, 0);
         lv_obj_set_pos(label, 10, 10);
         lv_obj_t *no = button(ui->modal, 80, 80, 145, 60, "CANCEL", overwrite_answer, ui);
         lv_obj_set_user_data(no, nullptr);
@@ -501,7 +501,7 @@ void game_ui_choose_slot(GameUi *ui, bool saving)
     lv_obj_t *label = lv_label_create(ui->modal);
     lv_label_set_text(label, saving ? "Save: choose a slot" :
                                       "Restore: choose a slot");
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_24, 0);
     lv_obj_set_pos(label, 10, 10);
     for (unsigned i = 0; i < 4; ++i) {
         char name[32] = "CANCEL";
@@ -513,8 +513,10 @@ void game_ui_choose_slot(GameUi *ui, bool saving)
                                       state == SlotState::Recovery ? "CHECK" : "ERROR";
             std::snprintf(name, sizeof(name), "SLOT %u\n%s", i, description);
         }
-        lv_obj_t *obj = button(ui->modal, static_cast<int>(i) * 125, 80, 115, 60,
+        lv_obj_t *obj = button(ui->modal, static_cast<int>(i) * 125, 80, 115, 80,
                                name, choose_slot, ui);
+        lv_obj_set_style_pad_all(obj, 4, 0);
+        if (i) lv_obj_set_style_text_font(lv_obj_get_child(obj, 0), &lv_font_montserrat_24, 0);
         lv_obj_set_user_data(obj, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
         if (i && (state == SlotState::Recovery || state == SlotState::Error ||
                   (!saving && state == SlotState::Empty))) lv_obj_add_state(obj, LV_STATE_DISABLED);
