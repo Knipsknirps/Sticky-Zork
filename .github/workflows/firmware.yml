@@ -197,6 +197,9 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src \
             tests/touch_display_gate_test.cpp -o /tmp/sticky-zork-touch-gate-tests
           /tmp/sticky-zork-touch-gate-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src/graphics \
+            tests/refresh_policy_test.cpp -o /tmp/sticky-zork-refresh-policy-tests
+          /tmp/sticky-zork-refresh-policy-tests
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
             -I src -I components/ble_keyboard/include \
             tests/ble_keymap_test.cpp -o /tmp/sticky-zork-ble-keymap-tests

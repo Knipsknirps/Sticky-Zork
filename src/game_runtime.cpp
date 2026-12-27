@@ -21,6 +21,7 @@
 #include "gt911.h"
 #include "heap_diagnostics.h"
 #include "mono_dirty.h"
+#include "refresh_policy.h"
 #include "rgb565_mono.h"
 #include "sticky_bridge.h"
 #include "touch_display_gate.h"
@@ -273,6 +274,7 @@ void flush_display(lv_display_t *display, const lv_area_t *, uint8_t *pixels)
 void read_touch(lv_indev_t *, lv_indev_data_t *data)
 {
     static TouchDisplayGate gate;
+    static bool touching = false;
     GTPoint points[GT911::kMaxTouchPoints] = {};
     const int count = touch->read_points(points);
     if (count < 0 && !touch_error_reported) {
@@ -281,7 +283,13 @@ void read_touch(lv_indev_t *, lv_indev_data_t *data)
     } else if (count >= 0) {
         touch_error_reported = false;
     }
-    if (gate.update(count > 0, pending_frame.load() == displayed_frame.load())) {
+    const bool display_current = pending_frame.load() == displayed_frame.load();
+    const bool accepted = gate.update(count > 0, display_current);
+    if (count > 0 && !touching && !accepted && !display_current) {
+        ESP_LOGI(tag, "Touch ignored while display update pending");
+    }
+    touching = count > 0;
+    if (accepted) {
         const TouchPosition position = touch_to_screen(points[0].x, points[0].y);
         data->point.x = position.x;
         data->point.y = position.y;
@@ -293,16 +301,14 @@ void read_touch(lv_indev_t *, lv_indev_data_t *data)
 
 void refresh_worker(void *)
 {
-    unsigned updates = 0;
-    bool have_frame = false;
+    RefreshPolicy policy;
     bool awake = false;
     while (true) {
         if (!ulTaskNotifyTake(pdTRUE, awake ? pdMS_TO_TICKS(2000) : portMAX_DELAY)) {
             esp_err_t error = seeed_epaper_panel_standby(panel);
             if (error != ESP_OK) {
                 ESP_LOGE(tag, "Display standby failed: %s", esp_err_to_name(error));
-                have_frame = false;
-                updates = 0;
+                policy.failed();
                 xTaskNotifyGive(refresh_task);
             }
             awake = false;
@@ -312,13 +318,15 @@ void refresh_worker(void *)
         xSemaphoreTake(image_lock, portMAX_DELAY);
         const uint32_t revision = pending_frame.load();
         MonoDirtyArea dirty = {};
-        const bool changed = !have_frame || mono_dirty_area(refresh_image, pending_image, width, height, dirty);
+        const bool changed = !policy.has_frame() ||
+                             mono_dirty_area(refresh_image, pending_image, width, height, dirty);
         if (!changed) {
             displayed_frame.store(revision);
             xSemaphoreGive(image_lock);
             continue;
         }
-        const auto mode = updates % 12 == 0 ? SEEED_EPAPER_REFRESH_FULL : SEEED_EPAPER_REFRESH_PARTIAL;
+        const auto mode = policy.full_required()
+                              ? SEEED_EPAPER_REFRESH_FULL : SEEED_EPAPER_REFRESH_PARTIAL;
         if (mode == SEEED_EPAPER_REFRESH_FULL) dirty = {0, 0, width, height};
         std::memcpy(refresh_image, pending_image, mono_size);
         xSemaphoreGive(image_lock);
@@ -335,13 +343,11 @@ void refresh_worker(void *)
                      mode == SEEED_EPAPER_REFRESH_FULL ? "full" : "partial",
                      static_cast<unsigned>(area.width), static_cast<unsigned>(area.height),
                      static_cast<long long>((esp_timer_get_time() - started) / 1000));
-            have_frame = true;
             awake = true;
-            ++updates;
+            policy.completed(mode == SEEED_EPAPER_REFRESH_FULL);
             displayed_frame.store(revision);
         } else {
-            have_frame = false;
-            updates = 0;
+            policy.failed();
             ESP_LOGE(tag, "Display refresh failed: %s", esp_err_to_name(error));
             vTaskDelay(pdMS_TO_TICKS(500));
             xTaskNotifyGive(refresh_task);

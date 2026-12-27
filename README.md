@@ -157,16 +157,21 @@ LOOK and INV shortcuts. GPIO5/GPIO6 page backward/forward; swipe down/up on the
 transcript to read older/newer text. Hide the keyboard for a larger transcript.
 MENU provides SAVE, LOAD and QUIT. QUIT offers to save first, quit without
 saving, or cancel. After an explicit quit the device restarts into the story
-picker; a failed or cancelled save leaves the game running.
+picker. A failed or cancelled save does not automatically quit; subsequent
+behavior depends on the story.
+The requested top-button sleep/wake mode is not implemented yet.
 An accepted shortcut is shown as `Last: ...` in the empty input field until
 typing resumes; it is a visual hint, not editable command text.
 The transcript and input line use a larger font; hiding the keyboard shows more
 history. Partial display updates are limited to changed regions, with periodic
-full refreshes to limit ghosting. The panel enters standby after two seconds
-without an update. The input cursor remains steady instead of blinking, avoiding
-continuous refreshes while waiting for input. Because an E-Ink refresh takes
-time, touch presses that begin before the latest screen is displayed are ignored: tap once, wait for the
-visible result, and release before tapping again. Held keyboard keys do not
+full refreshes after 48 successful partial updates to limit ghosting. This
+interval is provisional: watch for ghosting on the device. The panel enters
+standby after two seconds without an update. The input cursor remains steady
+instead of blinking, avoiding continuous refreshes while waiting for input.
+Because an E-Ink refresh takes time, touch presses that begin before the latest
+screen is displayed are ignored: tap once, wait for the
+visible result, and release before tapping again. Rejected touch starts are
+logged as `Touch ignored while display update pending`. Held keyboard keys do not
 repeat. Physical refresh speed, ghosting and power consumption require device
 validation. The transcript retains 128 wrapped lines. Non-ASCII display characters are
 replaced with `?`; the V3 status line is available through the `/status` command.
