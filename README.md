@@ -158,8 +158,9 @@ touch OLDER/NEWER does the same. Hide/show the keyboard for a larger transcript.
 The transcript and input line use a larger font; hiding the keyboard shows more
 history. Partial display updates are limited to changed regions, with periodic
 full refreshes to limit ghosting. The panel enters standby after two seconds
-without an update. Because an E-Ink refresh takes time, touch presses that begin
-before the latest screen is displayed are ignored: tap once, wait for the
+without an update. The input cursor remains steady instead of blinking, avoiding
+continuous refreshes while waiting for input. Because an E-Ink refresh takes
+time, touch presses that begin before the latest screen is displayed are ignored: tap once, wait for the
 visible result, and release before tapping again. Held keyboard keys do not
 repeat. Physical refresh speed, ghosting and power consumption require device
 validation. The transcript retains 128 wrapped lines. Non-ASCII display characters are

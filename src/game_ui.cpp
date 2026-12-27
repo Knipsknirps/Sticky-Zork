@@ -162,6 +162,7 @@ void build_game(GameUi *ui)
     lv_obj_set_style_border_color(ui->input, lv_color_black(), LV_STATE_DISABLED);
     lv_obj_set_style_border_width(ui->input, 2, LV_STATE_DISABLED);
     lv_obj_set_style_anim_duration(ui->input, 0, LV_PART_CURSOR);
+    lv_obj_set_style_anim_duration(ui->input, 0, LV_PART_CURSOR | LV_STATE_FOCUSED);
     lv_obj_add_state(ui->input, LV_STATE_DISABLED);
     lv_obj_add_event_cb(ui->input, ready, LV_EVENT_READY, ui);
 

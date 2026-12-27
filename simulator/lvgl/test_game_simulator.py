@@ -77,6 +77,15 @@ class GameSimulatorTest(unittest.TestCase):
             sim.sim_game_slot_rect(slot, rect)
             tap((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
 
+        def assert_idle_frame_stable():
+            for _ in range(10):
+                sim.sim_game_step(100)
+            frame = ctypes.string_at(sim.sim_game_frame(), 800 * 480 * 3)
+            for _ in range(20):
+                sim.sim_game_step(100)
+                self.assertEqual(ctypes.string_at(sim.sim_game_frame(), 800 * 480 * 3), frame,
+                                 "Idle input must not trigger cursor-blink updates")
+
         try:
             sim.sim_game_step(100)
             frame = ctypes.string_at(sim.sim_game_frame(), 800 * 480 * 3)
@@ -87,6 +96,7 @@ class GameSimulatorTest(unittest.TestCase):
             tap(150, 100)  # first story
             wait(2)
             self.assertIn(b"hello", sim.sim_game_text())
+            assert_idle_frame_stable()
             sim.sim_game_output(b"\n" + b"W" * 100 + b"\nLAST LINE\n")
             sim.sim_game_step(100)
             self.assertIn(b"LAST LINE", sim.sim_game_text())
@@ -96,6 +106,7 @@ class GameSimulatorTest(unittest.TestCase):
             tap(660, 442)
             for character in "loikx":
                 sim.sim_game_keyboard_action(0, character.encode())
+            assert_idle_frame_stable()
             sim.sim_game_keyboard_action(1, b"\0")  # Backspace removes x
             sim.sim_game_keyboard_action(3, b"\0")  # Left
             sim.sim_game_keyboard_action(3, b"\0")  # Left
