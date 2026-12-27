@@ -22,9 +22,15 @@ struct GameUi {
     lv_obj_t *status = nullptr;
     lv_obj_t *ble_status = nullptr;
     lv_obj_t *modal = nullptr;
+    lv_obj_t *modal_cover = nullptr;
     unsigned page = 0;
     bool waiting = false;
     bool keyboard_visible = true;
+    bool slot_saving = false;
+    bool quit_after_save = false;
+    bool quit_save_success = false;
+    unsigned overwrite_slot = 0;
+    int32_t swipe_start_y = 0;
 };
 
 namespace {
@@ -74,6 +80,7 @@ void render_transcript(GameUi *ui)
 void set_keyboard(GameUi *ui, bool visible)
 {
     ui->keyboard_visible = visible;
+    lv_obj_set_height(ui->reading, visible ? 140 : 390);
     lv_obj_set_y(ui->input, visible ? 155 : 405);
     lv_obj_set_hidden(ui->keyboard, !visible);
     lv_label_set_text(ui->toggle_label, visible ? "HIDE" : "KEYS");
@@ -142,16 +149,25 @@ void shortcut(lv_event_t *event)
     }
 }
 
-void scroll_up(lv_event_t *event)
+void transcript_touch(lv_event_t *event)
 {
-    game_ui_scroll(static_cast<GameUi *>(lv_event_get_user_data(event)), true);
-}
-void scroll_down(lv_event_t *event)
-{
-    game_ui_scroll(static_cast<GameUi *>(lv_event_get_user_data(event)), false);
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    if (ui->modal) return;
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev) return;
+    lv_point_t point;
+    lv_indev_get_point(indev, &point);
+    if (lv_event_get_code(event) == LV_EVENT_PRESSED) {
+        ui->swipe_start_y = point.y;
+    } else {
+        const int32_t delta = point.y - ui->swipe_start_y;
+        if (delta >= 35) game_ui_scroll(ui, true);
+        else if (delta <= -35) game_ui_scroll(ui, false);
+    }
 }
 
 void scan_keyboard(lv_event_t *event);
+void menu_open(lv_event_t *event);
 
 void build_game(GameUi *ui)
 {
@@ -159,6 +175,11 @@ void build_game(GameUi *ui)
     ui->reading = lv_label_create(ui->screen);
     lv_obj_set_pos(ui->reading, 12, 8);
     lv_obj_set_width(ui->reading, 600);
+    lv_obj_set_height(ui->reading, 140);
+    lv_label_set_long_mode(ui->reading, LV_LABEL_LONG_CLIP);
+    lv_obj_set_clickable(ui->reading, true);
+    lv_obj_add_event_cb(ui->reading, transcript_touch, LV_EVENT_PRESSED, ui);
+    lv_obj_add_event_cb(ui->reading, transcript_touch, LV_EVENT_RELEASED, ui);
     lv_obj_set_style_text_font(ui->reading, &lv_font_montserrat_24, 0);
     lv_label_set_text(ui->reading, "Starting interpreter...");
 
@@ -201,19 +222,16 @@ void build_game(GameUi *ui)
     for (unsigned i = 0; map[i][0]; ++i) if (std::strcmp(map[i], "\n")) ++count;
     if (count) lv_buttonmatrix_set_button_ctrl(ui->keyboard, count - 1, LV_BUTTONMATRIX_CTRL_HIDDEN);
 
-    button(ui->screen, 620, 155, 80, 48, "OLDER", scroll_up, ui);
-    button(ui->screen, 705, 155, 85, 48, "NEWER", scroll_down, ui);
-    const char *commands[] = {"north", "south", "west", "east", "look", "inventory", "save", "restore"};
-    const char *labels[] = {"N", "S", "W", "E", "LOOK", "INV", "SAVE", "LOAD"};
-    for (int i = 0; i < 8; ++i) {
+    const char *commands[] = {"north", "south", "west", "east", "look", "inventory"};
+    const char *labels[] = {"N", "S", "W", "E", "LOOK", "INV"};
+    for (int i = 0; i < 6; ++i) {
         lv_obj_t *obj = button(ui->screen, 620 + (i % 2) * 85, 215 + (i / 2) * 50,
                                80, 44, labels[i], shortcut, ui);
         lv_obj_set_user_data(obj, const_cast<char *>(commands[i]));
     }
     lv_obj_t *toggle = button(ui->screen, 620, 420, 80, 44, "HIDE", keyboard_toggle, ui);
     ui->toggle_label = lv_obj_get_child(toggle, 0);
-    lv_obj_t *status_button = button(ui->screen, 705, 420, 85, 44, "STATUS", shortcut, ui);
-    lv_obj_set_user_data(status_button, const_cast<char *>("/status"));
+    button(ui->screen, 705, 420, 85, 44, "MENU", menu_open, ui);
     lv_obj_t *scan_button = button(ui->screen, 620, 80, 170, 48, "BLE SCAN", scan_keyboard, ui);
     lv_obj_set_style_text_font(lv_obj_get_child(scan_button, 0), &lv_font_montserrat_16, 0);
     ui->status = lv_label_create(ui->screen);
@@ -251,6 +269,31 @@ void render_stories(GameUi *ui)
     }
 }
 
+void close_modal(GameUi *ui)
+{
+    lv_obj_delete(ui->modal_cover);
+    ui->modal_cover = nullptr;
+    ui->modal = nullptr;
+}
+
+void create_modal(GameUi *ui)
+{
+    ui->modal_cover = lv_obj_create(ui->screen);
+    lv_obj_set_pos(ui->modal_cover, 0, 0);
+    lv_obj_set_size(ui->modal_cover, 800, 480);
+    lv_obj_set_style_bg_opa(ui->modal_cover, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(ui->modal_cover, 0, 0);
+    lv_obj_set_style_pad_all(ui->modal_cover, 0, 0);
+    lv_obj_set_scrollable(ui->modal_cover, false);
+    ui->modal = lv_obj_create(ui->modal_cover);
+    lv_obj_set_pos(ui->modal, 130, 120);
+    lv_obj_set_size(ui->modal, 540, 230);
+    lv_obj_set_style_bg_opa(ui->modal, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(ui->modal, lv_color_black(), 0);
+    lv_obj_set_style_border_width(ui->modal, 2, 0);
+    lv_obj_set_style_radius(ui->modal, 0, 0);
+}
+
 void previous(lv_event_t *event)
 {
     auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
@@ -264,15 +307,120 @@ void next(lv_event_t *event)
     render_stories(ui);
 }
 
+void send_slot(GameUi *ui, unsigned choice)
+{
+    if (ui->callbacks.slot(ui->context, choice)) {
+        if (!choice) ui->quit_after_save = false;
+        close_modal(ui);
+        lv_label_set_text(ui->status, "Working...");
+    }
+}
+
+void menu_back(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    close_modal(ui);
+}
+
+void menu_command(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    const auto *command = static_cast<const char *>(lv_obj_get_user_data(lv_event_get_target_obj(event)));
+    if (!ui->waiting) {
+        lv_label_set_text(ui->status, "Wait for game");
+        return;
+    }
+    if (submit(ui, command)) {
+        close_modal(ui);
+    }
+}
+
+void quit_answer(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    const auto action = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_target_obj(event)));
+    if (action == 0) {
+        menu_back(event);
+    } else if (action == 1) {
+        ui->quit_after_save = true;
+        ui->quit_save_success = false;
+        if (submit(ui, "save")) {
+            close_modal(ui);
+        } else {
+            ui->quit_after_save = false;
+        }
+    } else if (submit(ui, "/quit")) {
+        close_modal(ui);
+    }
+}
+
+void quit_prompt(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    if (!ui->waiting) {
+        lv_label_set_text(ui->status, "Wait for game");
+        return;
+    }
+    lv_obj_clean(ui->modal);
+    lv_obj_t *label = lv_label_create(ui->modal);
+    lv_label_set_text(label, "Save before quitting?");
+    lv_obj_set_pos(label, 10, 10);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_24, 0);
+    const char *names[] = {"CANCEL", "SAVE", "QUIT"};
+    for (unsigned i = 0; i < 3; ++i) {
+        lv_obj_t *obj = button(ui->modal, 20 + i * 160, 80, 145, 60, names[i], quit_answer, ui);
+        lv_obj_set_user_data(obj, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+    }
+}
+
+void menu_open(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    if (ui->modal) return;
+    create_modal(ui);
+    lv_obj_t *label = lv_label_create(ui->modal);
+    lv_label_set_text(label, "GAME MENU");
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_24, 0);
+    lv_obj_set_pos(label, 10, 10);
+    lv_obj_t *save = button(ui->modal, 0, 80, 115, 60, "SAVE", menu_command, ui);
+    lv_obj_set_user_data(save, const_cast<char *>("save"));
+    lv_obj_t *load = button(ui->modal, 125, 80, 115, 60, "LOAD", menu_command, ui);
+    lv_obj_set_user_data(load, const_cast<char *>("restore"));
+    button(ui->modal, 250, 80, 115, 60, "QUIT", quit_prompt, ui);
+    button(ui->modal, 375, 80, 115, 60, "BACK", menu_back, ui);
+}
+
+void overwrite_answer(lv_event_t *event)
+{
+    auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
+    const bool yes = reinterpret_cast<uintptr_t>(
+        lv_obj_get_user_data(lv_event_get_target_obj(event))) != 0;
+    if (yes) send_slot(ui, ui->overwrite_slot | 0x100U);
+    else {
+        close_modal(ui);
+        game_ui_choose_slot(ui, true);
+    }
+}
+
 void choose_slot(lv_event_t *event)
 {
     auto *ui = static_cast<GameUi *>(lv_event_get_user_data(event));
     auto choice = static_cast<unsigned>(reinterpret_cast<uintptr_t>(
         lv_obj_get_user_data(lv_event_get_target_obj(event))));
-    if (ui->callbacks.slot(ui->context, choice)) {
-        lv_obj_delete(ui->modal);
-        ui->modal = nullptr;
-        lv_label_set_text(ui->status, "Working...");
+    if (choice && ui->slot_saving && ui->callbacks.slot_state &&
+        ui->callbacks.slot_state(ui->context, choice) == SlotState::Occupied) {
+        ui->overwrite_slot = choice;
+        lv_obj_clean(ui->modal);
+        lv_obj_t *label = lv_label_create(ui->modal);
+        lv_label_set_text_fmt(label, "Slot %u is in use. Overwrite?", choice);
+        lv_obj_set_style_text_font(label, &lv_font_montserrat_16, 0);
+        lv_obj_set_pos(label, 10, 10);
+        lv_obj_t *no = button(ui->modal, 80, 80, 145, 60, "CANCEL", overwrite_answer, ui);
+        lv_obj_set_user_data(no, nullptr);
+        lv_obj_t *yes = button(ui->modal, 260, 80, 145, 60, "OVERWRITE", overwrite_answer, ui);
+        lv_obj_set_user_data(yes, reinterpret_cast<void *>(1));
+    } else {
+        send_slot(ui, choice);
     }
 }
 
@@ -333,24 +481,43 @@ void game_ui_waiting(GameUi *ui)
     lv_keyboard_set_textarea(ui->keyboard, ui->input);
     lv_obj_remove_state(ui->input, LV_STATE_DISABLED);
     lv_label_set_text(ui->status, "Tap; wait");
+    if (ui->quit_after_save) {
+        const bool quit = ui->quit_save_success;
+        ui->quit_after_save = false;
+        ui->quit_save_success = false;
+        if (quit) submit(ui, "/quit");
+    }
+}
+
+void game_ui_save_result(GameUi *ui, bool success)
+{
+    if (ui->quit_after_save) ui->quit_save_success = success;
 }
 
 void game_ui_choose_slot(GameUi *ui, bool saving)
 {
-    ui->modal = lv_obj_create(ui->screen);
-    lv_obj_set_pos(ui->modal, 130, 120);
-    lv_obj_set_size(ui->modal, 540, 230);
-    lv_obj_set_style_bg_opa(ui->modal, LV_OPA_COVER, 0);
+    ui->slot_saving = saving;
+    create_modal(ui);
     lv_obj_t *label = lv_label_create(ui->modal);
-    lv_label_set_text(label, saving ? "Save: choose an EMPTY slot (no overwrite)" :
+    lv_label_set_text(label, saving ? "Save: choose a slot" :
                                       "Restore: choose a slot");
     lv_obj_set_style_text_font(label, &lv_font_montserrat_16, 0);
     lv_obj_set_pos(label, 10, 10);
     for (unsigned i = 0; i < 4; ++i) {
-        const char *names[] = {"CANCEL", "SLOT 1", "SLOT 2", "SLOT 3"};
+        char name[32] = "CANCEL";
+        SlotState state = SlotState::Empty;
+        if (i) {
+            state = ui->callbacks.slot_state ? ui->callbacks.slot_state(ui->context, i) : SlotState::Error;
+            const char *description = state == SlotState::Empty ? "FREE" :
+                                      state == SlotState::Occupied ? "USED" :
+                                      state == SlotState::Recovery ? "CHECK" : "ERROR";
+            std::snprintf(name, sizeof(name), "SLOT %u\n%s", i, description);
+        }
         lv_obj_t *obj = button(ui->modal, static_cast<int>(i) * 125, 80, 115, 60,
-                               names[i], choose_slot, ui);
+                               name, choose_slot, ui);
         lv_obj_set_user_data(obj, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+        if (i && (state == SlotState::Recovery || state == SlotState::Error ||
+                  (!saving && state == SlotState::Empty))) lv_obj_add_state(obj, LV_STATE_DISABLED);
     }
 }
 
@@ -365,7 +532,7 @@ void game_ui_finished(GameUi *ui, const char *message)
 
 void game_ui_keyboard_action(GameUi *ui, GameKeyboardAction action, char character)
 {
-    if (!ui->waiting) return;
+    if (!ui->waiting || ui->modal) return;
     switch (action) {
     case GameKeyboardAction::Character:
         lv_textarea_add_char(ui->input, character);
@@ -408,7 +575,7 @@ void game_ui_ble_passkey(GameUi *ui, bool visible, uint32_t passkey)
 
 void game_ui_scroll(GameUi *ui, bool older)
 {
-    if (!ui->reading) return;
+    if (!ui->reading || ui->modal) return;
     if (older) ui->transcript.scroll_older(5, ui->keyboard_visible ? lines_with_keyboard : lines_without_keyboard);
     else ui->transcript.scroll_newer(5);
     render_transcript(ui);

@@ -8,12 +8,14 @@
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "freertos/timers.h"
 #include "game_storage.h"
 #include "game_ui.h"
 #include "gt911.h"
@@ -43,7 +45,7 @@ constexpr gpio_num_t button_up = GPIO_NUM_5;
 constexpr gpio_num_t button_down = GPIO_NUM_6;
 constexpr char game_dir[] = "/sdcard/games";
 
-enum class EventType : uint8_t { Output, Input, Save, Restore, Finished };
+enum class EventType : uint8_t { Output, Input, Save, Restore, SaveResult, Finished };
 struct Event { EventType type; char text[192]; };
 enum class BleEventType : uint8_t { Key, Status, Connection, Passkey };
 struct BleEvent {
@@ -72,6 +74,7 @@ std::size_t output_length;
 char input_buffer[80];
 std::size_t input_length, input_position;
 std::atomic<bool> card_lost{false};
+std::atomic<bool> quit_requested{false};
 std::atomic<uint32_t> pending_frame{0};
 std::atomic<uint32_t> displayed_frame{0};
 bool touch_error_reported;
@@ -124,7 +127,9 @@ bool submit_command(void *, const char *command)
 {
     Reply reply = {};
     std::snprintf(reply.text, sizeof(reply.text), "%s", command);
-    return xQueueSend(replies, &reply, 0) == pdTRUE;
+    if (xQueueSend(replies, &reply, 0) != pdTRUE) return false;
+    if (std::strcmp(command, "/quit") == 0) quit_requested.store(true);
+    return true;
 }
 
 bool submit_slot(void *, unsigned choice)
@@ -132,6 +137,12 @@ bool submit_slot(void *, unsigned choice)
     Reply reply = {};
     reply.choice = choice;
     return xQueueSend(replies, &reply, 0) == pdTRUE;
+}
+
+SlotState get_slot_state(void *, unsigned slot)
+{
+    if (!storage || card_lost.load() || gpio_get_level(card_detect) != 0) return SlotState::Error;
+    return storage->slot_state(slot);
 }
 
 bool request_ble_scan(void *)
@@ -348,7 +359,11 @@ void process_events()
         case EventType::Input: game_ui_waiting(ui); break;
         case EventType::Save: game_ui_choose_slot(ui, true); break;
         case EventType::Restore: game_ui_choose_slot(ui, false); break;
-        case EventType::Finished: game_ui_finished(ui, event.text); break;
+        case EventType::SaveResult: game_ui_save_result(ui, event.text[0] == '1'); break;
+        case EventType::Finished:
+            if (quit_requested.load()) esp_restart();
+            game_ui_finished(ui, event.text);
+            break;
         }
     }
 }
@@ -418,11 +433,11 @@ bool choose_file(FilePurpose purpose, FileMode mode, std::string &path)
     if (card_lost.load()) {
         error = "Card removed; restart after reinserting.";
     } else if (mode == FileMode::Write) {
-        ok = storage->prepare_save(reply.choice, path, error);
+        ok = storage->prepare_save(reply.choice & 0xffU, path, error, (reply.choice & 0x100U) != 0);
     } else {
         ok = storage->restore_path(reply.choice, path, error);
     }
-    if (!ok) {
+    if (!ok || !error.empty()) {
         const std::string message = "\n[" + error + "]\n";
         post(EventType::Output, message.c_str());
     }
@@ -434,7 +449,8 @@ bool finish_save(bool success)
     std::string error;
     if (gpio_get_level(card_detect) != 0) card_lost.store(true);
     const bool ok = storage->finish_save(success, error, !card_lost.load());
-    if (!ok) {
+    post(EventType::SaveResult, ok && error.empty() ? "1" : "0");
+    if (!ok || !error.empty()) {
         const std::string message = "\n[" + error + "]\n";
         post(EventType::Output, message.c_str());
     }
@@ -487,7 +503,7 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
     if (!check_game_heap("after BLE idle initialization")) return ESP_FAIL;
     try {
         ui = game_ui_create(stories,
-                            {start_story, submit_command, submit_slot, request_ble_scan}, nullptr);
+                            {start_story, submit_command, submit_slot, request_ble_scan, get_slot_state}, nullptr);
     } catch (const std::bad_alloc &) {
         ESP_LOGE(tag, "Insufficient memory for the game UI");
         return ESP_ERR_NO_MEM;
@@ -514,8 +530,9 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
         const TickType_t now = xTaskGetTickCount();
         if (now - last_report >= pdMS_TO_TICKS(60000)) {
             last_report = now;
-            ESP_LOGI(tag, "UI stack free %u, internal free %u, largest internal %u, PSRAM free %u",
+            ESP_LOGI(tag, "UI stack free %u, timer stack free %u, internal free %u, largest internal %u, PSRAM free %u",
                      static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
+                     static_cast<unsigned>(uxTaskGetStackHighWaterMark(xTimerGetTimerDaemonTaskHandle())),
                      static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                      static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));

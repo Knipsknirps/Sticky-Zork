@@ -6,7 +6,7 @@ The initial focus is **Zork I, II and III**. The intended firmware combines a Z-
 
 ## Project status
 
-The project includes a PlatformIO/ESP-IDF foundation, a host-testable UI model, and a hardware diagnostic. Display output, touch coordinates and FAT mounting have been tested on a Sticky. An experimental Bocfel prototype has also run Zork I interactively on the device through a serial terminal. The touch game prototype integrates a story picker, Bocfel, save slots and an optional Bluetooth keyboard, but **has not been tested on a physical device**. Its native integration test uses a small generated story, not Zork.
+The project includes a PlatformIO/ESP-IDF foundation, a host-testable UI model, and a hardware diagnostic. Display output, touch coordinates and FAT mounting have been tested on a Sticky. Experimental serial and touch game prototypes have run Zork I on the device. New menu and overwrite changes still require hardware testing. The native integration test uses a small generated story, not Zork.
 
 The larger interface described below remains a design proposal; the touch game prototype implements a smaller subset described separately.
 
@@ -153,8 +153,11 @@ files with printable ASCII names, sorted by name.
 The header version and 64-byte–128-KiB size are checked; Bocfel performs
 further validation. Select a
 story, enter commands with the touch keyboard and Enter, or use the directional,
-LOOK, INV, SAVE, LOAD and STATUS shortcuts. GPIO5/GPIO6 page backward/forward;
-touch OLDER/NEWER does the same. Hide/show the keyboard for a larger transcript.
+LOOK and INV shortcuts. GPIO5/GPIO6 page backward/forward; swipe down/up on the
+transcript to read older/newer text. Hide the keyboard for a larger transcript.
+MENU provides SAVE, LOAD and QUIT. QUIT offers to save first, quit without
+saving, or cancel. After an explicit quit the device restarts into the story
+picker; a failed or cancelled save leaves the game running.
 An accepted shortcut is shown as `Last: ...` in the empty input field until
 typing resumes; it is a visual hint, not editable command text.
 The transcript and input line use a larger font; hiding the keyboard shows more
@@ -166,18 +169,18 @@ time, touch presses that begin before the latest screen is displayed are ignored
 visible result, and release before tapping again. Held keyboard keys do not
 repeat. Physical refresh speed, ghosting and power consumption require device
 validation. The transcript retains 128 wrapped lines. Non-ASCII display characters are
-replaced with `?`; the V3 status line is available through STATUS rather than
-permanently displayed. Restart the device after quitting or a fatal error to
-choose another story. Bocfel's automatic undo history is limited to four
+replaced with `?`; the V3 status line is available through the `/status` command.
+Restart the device after a fatal interpreter error. Bocfel's automatic undo history is limited to four
 snapshots to bound memory use.
 Interpreter `/ps` memory saves are also limited to four.
 
 SAVE and LOAD use the story's own save/restore commands. Select one of three
-slots in the dialog or CANCEL. A save is written to a new `.partN` beside the
-story and renamed to `.saveN` only after a successful write and close. Existing
-slots are **never overwritten**: choose an empty slot, or back up and remove
-old slots using a computer. An interrupted write may leave a `.partN`; inspect
-and remove it on a computer before using that slot again. This is not a
+slots in the dialog or CANCEL. Slots are marked FREE or USED; replacing a used
+slot requires confirmation. A save is written to a new `.partN` beside the
+story and only published after a successful write and close. The previous save
+is moved to `.bakN` during replacement. If an interruption leaves a `.partN`
+or `.bakN`, the slot is marked CHECK: back up and inspect the files on a
+computer before removing them. This is not a
 power-failure-atomic filesystem. Missing, invalid and full-card errors should
 be reported; check them on hardware. Do not remove the card while running:
 after removal, reinsert and restart. Back up saves before testing.
@@ -199,7 +202,7 @@ Launcher installation instructions and back up the device first. With a backed-u
 check picker, touch keyboard, page buttons, story commands, all three save
 slots, restore after a restart, cancel, full card and removed-card handling.
 Watch the serial log at 115200 baud for allocation, stack and SPI errors.
-It reports UI stack headroom and free memory once per minute and interpreter
+It reports UI and timer-service stack headroom and free memory once per minute and interpreter
 stack headroom when the interpreter exits.
 Built-in Bocfel patch tables use static storage; the game UI started on a Sticky
 without the previous early heap-check failure.
@@ -208,6 +211,9 @@ heap integrity checkpoints for internal RAM, PSRAM, and all registered heaps,
 including display, touch, and SD initialization. The symbol-bearing `firmware.elf` is included with the
 app image to decode any panic. A previous hardware build crashed while creating
 the LVGL display; the underlying allocator behavior is not yet fully explained.
+The timer service stack is increased from the ESP-IDF default after a reported
+overflow during BLE scan retry. Reconnection stability and timer stack headroom
+still need device validation.
 Display ghosting, refresh responsiveness, button behavior and long sessions are
 not established by the host tests.
 

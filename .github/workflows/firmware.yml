@@ -59,6 +59,7 @@ jobs:
           grep -q '^CONFIG_FATFS_LFN_HEAP=y$' sdkconfig.sticky-game
           grep -q '^CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536$' sdkconfig.sticky-game
           grep -q '^CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768$' sdkconfig.sticky-game
+          grep -q '^CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=4096$' sdkconfig.sticky-game
           grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC=y$' sdkconfig.sticky-game
           grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=0x8$' sdkconfig.sticky-game
           ! grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC=y$' sdkconfig.sticky-game

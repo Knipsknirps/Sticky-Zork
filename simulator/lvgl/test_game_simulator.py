@@ -50,6 +50,8 @@ class GameSimulatorTest(unittest.TestCase):
         sim.sim_game_step.argtypes = [ctypes.c_uint]
         sim.sim_game_pointer.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
         sim.sim_game_keyboard_action.argtypes = [ctypes.c_uint, ctypes.c_char]
+        sim.sim_game_input.restype = ctypes.c_char_p
+        sim.sim_game_keyboard_action.argtypes = [ctypes.c_uint, ctypes.c_char]
         sim.sim_game_output.argtypes = [ctypes.c_char_p]
         sim.sim_game_text.restype = ctypes.c_char_p
         sim.sim_game_input.restype = ctypes.c_char_p
@@ -117,6 +119,7 @@ class GameSimulatorTest(unittest.TestCase):
             tap(660, 337)  # LOOK submits the shortcut
             self.assertEqual(sim.sim_game_input_placeholder(), b"Last: look")
             wait(3)
+            self.assertEqual(sim.sim_game_slot_has_border(), 1)
             tap(90, 245)   # keyboard taps outside the modal must not type ahead
             self.assertEqual(sim.sim_game_input(), b"")
             tap_slot(1)
@@ -145,7 +148,7 @@ class GameSimulatorTest(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
 
     def test_failed_slots_preserve_existing_files(self):
-        for case in ("occupied", "corrupt", "burst", "loop"):
+        for case in ("occupied", "overwrite", "corrupt", "burst", "loop", "quit", "quit-save", "quit-cancel-save"):
             result = subprocess.run([sys.executable, __file__, "--" + case],
                                     text=True, capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -157,7 +160,12 @@ def run_failure(case):
     root.mkdir()
     story_path = root / "test.z3"
     create_story(story_path)
-    if case == "loop":
+    if case == "quit-cancel-save":
+        story = bytearray(story_path.read_bytes())
+        save_op = story.index(b"\xb5\xc4\xba\xba", 0x450)
+        story[save_op + 2:save_op + 4] = b"\xb4\xb4"  # continue after failed save
+        story_path.write_bytes(story)
+    elif case == "loop":
         story = bytearray(story_path.read_bytes())
         story[0x450:0x453] = bytes([0x8C, 0xFF, 0xFF])
         story_path.write_bytes(story)
@@ -186,6 +194,8 @@ def run_failure(case):
     sim.sim_game_pointer.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
     sim.sim_game_slot_rect.argtypes = [ctypes.c_uint, ctypes.POINTER(ctypes.c_int)]
     sim.sim_game_text.restype = ctypes.c_char_p
+    sim.sim_game_input.restype = ctypes.c_char_p
+    sim.sim_game_keyboard_action.argtypes = [ctypes.c_uint, ctypes.c_char]
     assert sim.sim_game_init(str(root.resolve()).encode()) == 1
 
     def tick_until(phase):
@@ -202,6 +212,14 @@ def run_failure(case):
         sim.sim_game_pointer(x, y, 0)
         sim.sim_game_step(50)
 
+    def swipe(y1, y2):
+        sim.sim_game_pointer(80, y1, 1)
+        sim.sim_game_step(50)
+        sim.sim_game_pointer(80, y2, 1)
+        sim.sim_game_step(50)
+        sim.sim_game_pointer(80, y2, 0)
+        sim.sim_game_step(50)
+
     try:
         sim.sim_game_step(100)
         tap(150, 100)
@@ -216,16 +234,52 @@ def run_failure(case):
             tick_until(2)
             assert sim.sim_game_yields() >= 2
             assert b"hello" in sim.sim_game_text(), sim.sim_game_text()
-            tap(660, 180)  # older transcript
+            swipe(30, 120)  # older transcript
             assert b"hello" not in sim.sim_game_text(), sim.sim_game_text()
-            tap(745, 180)  # newer transcript
+            swipe(120, 30)  # newer transcript
             assert b"hello" in sim.sim_game_text(), sim.sim_game_text()
             tap(660, 442)  # hide keyboard
+            swipe(50, 350)
+            assert b"hello" not in sim.sim_game_text(), sim.sim_game_text()
+            swipe(350, 50)
+            assert b"hello" in sim.sim_game_text(), sim.sim_game_text()
             tap(660, 442)  # show keyboard
             tap(660, 337)
             tick_until(5)
             return
-        elif case == "occupied":
+        elif case in ("quit", "quit-save", "quit-cancel-save"):
+            tick_until(2)
+            tap(745, 442)  # menu
+            sim.sim_game_keyboard_action(0, b"x")
+            assert sim.sim_game_input() == b""
+            tap(450, 245)  # quit
+            if case == "quit":
+                tap(240, 245)  # cancel
+                assert sim.sim_game_phase() == 2
+                tap(745, 442)
+                tap(450, 245)
+                tap(500, 245)  # quit without saving
+                tick_until(5)
+                return
+            tap(340, 245)  # save before quitting
+            tick_until(3)
+            sim.sim_game_step(100)
+            rect = (ctypes.c_int * 4)()
+            if case == "quit-cancel-save":
+                sim.sim_game_slot_rect(0, rect)
+                tap((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+                tick_until(2)
+                for _ in range(10):
+                    sim.sim_game_step(100)
+                assert sim.sim_game_phase() == 2
+                assert not (root / "test.z3.save2").exists()
+                return
+            sim.sim_game_slot_rect(2, rect)
+            tap((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+            tick_until(5)
+            assert (root / "test.z3.save2").read_bytes()[:4] == b"FORM"
+            return
+        elif case in ("occupied", "overwrite"):
             tick_until(2)
             tap(660, 337)
             tick_until(3)
@@ -235,14 +289,28 @@ def run_failure(case):
         rect = (ctypes.c_int * 4)()
         sim.sim_game_slot_rect(1, rect)
         tap((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+        if case == "overwrite":
+            assert save.read_bytes() == b"keep this invalid save"
+            tap(465, 240)
+            tick_until(2)
+            assert save.read_bytes()[:4] == b"FORM"
+            assert not (root / "test.z3.bak1").exists()
+            return
+        if case == "occupied":
+            # Declining overwrite must keep the original and allow another slot.
+            tap(285, 240)
+            assert save.read_bytes() == b"keep this invalid save"
+            sim.sim_game_step(100)
+            sim.sim_game_slot_rect(2, rect)
+            tap((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+            tick_until(2)
+            assert save.read_bytes() == b"keep this invalid save"
+            assert (root / "test.z3.save2").read_bytes()[:4] == b"FORM"
+            return
         tick_until(5)
         assert save.read_bytes() == b"keep this invalid save"
         assert not (root / "test.z3.part1").exists()
-        if case == "occupied":
-            tap(660, 180)
-            assert b"Slot occupied" in sim.sim_game_text(), sim.sim_game_text()
-        else:
-            assert b"error" in sim.sim_game_text().lower(), sim.sim_game_text()
+        assert b"error" in sim.sim_game_text().lower(), sim.sim_game_text()
     finally:
         sim.sim_game_close()
         shutil.rmtree(root, ignore_errors=True)
@@ -293,7 +361,8 @@ def run_restart(root):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2 and sys.argv[1] in ("--occupied", "--corrupt", "--burst", "--loop"):
+    if len(sys.argv) == 2 and sys.argv[1] in ("--occupied", "--overwrite", "--corrupt", "--burst", "--loop",
+                                              "--quit", "--quit-save", "--quit-cancel-save"):
         run_failure(sys.argv[1][2:])
     elif len(sys.argv) == 3 and sys.argv[1] == "--restart":
         run_restart(pathlib.Path(sys.argv[2]))

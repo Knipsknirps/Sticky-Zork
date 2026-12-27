@@ -29,7 +29,7 @@ std::unique_ptr<GameStorage> storage;
 std::thread interpreter;
 std::mutex mutex;
 std::condition_variable changed;
-enum class Type { Output, Input, Save, Restore, Finished };
+enum class Type { Output, Input, Save, Restore, SaveResult, Finished };
 struct Event { Type type; std::string text; };
 struct Reply { unsigned choice; std::string text; };
 std::deque<Event> events;
@@ -92,6 +92,11 @@ bool slot(void *, unsigned choice)
     if (!send({choice, {}})) return false;
     phase = 1;
     return true;
+}
+
+SlotState slot_state(void *, unsigned choice)
+{
+    return storage ? storage->slot_state(choice) : SlotState::Error;
 }
 
 void flush_display(lv_display_t *display, const lv_area_t *, uint8_t *)
@@ -161,16 +166,18 @@ bool choose_file(FilePurpose purpose, FileMode mode, std::string &path)
     Reply reply;
     if (!receive(reply) || !reply.choice) return false;
     std::string error;
-    const bool ok = mode == FileMode::Write ? storage->prepare_save(reply.choice, path, error)
+    const bool ok = mode == FileMode::Write ? storage->prepare_save(reply.choice & 0xffU, path, error,
+                                                                   (reply.choice & 0x100U) != 0)
                                             : storage->restore_path(reply.choice, path, error);
-    if (!ok) post(Type::Output, "\n[" + error + "]\n");
+    if (!ok || !error.empty()) post(Type::Output, "\n[" + error + "]\n");
     return ok;
 }
 bool finish_save(bool success)
 {
     std::string error;
     const bool ok = storage->finish_save(success, error);
-    if (!ok) post(Type::Output, "\n[" + error + "]\n");
+    post(Type::SaveResult, ok && error.empty() ? "1" : "0");
+    if (!ok || !error.empty()) post(Type::Output, "\n[" + error + "]\n");
     return ok;
 }
 }
@@ -190,7 +197,7 @@ int sim_game_init(const char *dir)
     if (!indev) return 0;
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, read_pointer);
-    ui = game_ui_create(stories, {start, submit, slot, nullptr}, nullptr);
+    ui = game_ui_create(stories, {start, submit, slot, nullptr, slot_state}, nullptr);
     return 1;
 }
 
@@ -210,6 +217,7 @@ void sim_game_step(unsigned ms)
         case Type::Input: phase = 2; game_ui_waiting(ui); break;
         case Type::Save: phase = 3; game_ui_choose_slot(ui, true); break;
         case Type::Restore: phase = 4; game_ui_choose_slot(ui, false); break;
+        case Type::SaveResult: game_ui_save_result(ui, event.text == "1"); break;
         case Type::Finished: phase = 5; game_ui_finished(ui, event.text.c_str()); break;
         }
     }
@@ -249,6 +257,14 @@ int sim_game_text_fits()
 }
 const uint8_t *sim_game_frame() { return rgb; }
 void sim_game_slot_rect(unsigned slot, int *rect) { game_ui_slot_rect(ui, slot, rect); }
+int sim_game_slot_has_border()
+{
+    lv_obj_t *screen = lv_screen_active();
+    lv_obj_t *modal = lv_obj_get_child(lv_obj_get_child(screen, -1), 0);
+    return lv_obj_get_style_border_width(modal, LV_PART_MAIN) >= 2 &&
+           lv_color_to_u32(lv_obj_get_style_border_color(modal, LV_PART_MAIN)) ==
+               lv_color_to_u32(lv_color_black());
+}
 void sim_game_close()
 {
     {

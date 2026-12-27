@@ -106,21 +106,46 @@ std::string GameStorage::slot_path(unsigned slot, bool temporary) const
     return story_path_ + (temporary ? ".part" : ".save") + std::to_string(slot);
 }
 
-bool GameStorage::prepare_save(unsigned slot, std::string &path, std::string &error)
+SlotState GameStorage::slot_state(unsigned slot) const
 {
+    if (slot < 1 || slot > 3) return SlotState::Error;
+    bool present;
+    const std::string backup = story_path_ + ".bak" + std::to_string(slot);
+    if (!exists(backup, present)) return SlotState::Error;
+    if (present) return SlotState::Recovery;
+    if (!exists(slot_path(slot, true), present)) return SlotState::Error;
+    if (present) return SlotState::Recovery;
+    struct stat info = {};
+    if (stat(slot_path(slot, false).c_str(), &info) == 0) {
+        return S_ISREG(info.st_mode) ? SlotState::Occupied : SlotState::Error;
+    }
+    return errno == ENOENT ? SlotState::Empty : SlotState::Error;
+}
+
+bool GameStorage::prepare_save(unsigned slot, std::string &path, std::string &error, bool overwrite)
+{
+    error.clear();
     if (slot < 1 || slot > 3 || !pending_temp_.empty()) {
         error = "Invalid save request.";
         return false;
     }
     const std::string final = slot_path(slot, false);
     const std::string temp = slot_path(slot, true);
-    bool present;
-    if (!exists(final, present)) {
+    const SlotState state = slot_state(slot);
+    if (state == SlotState::Error) {
         error = "Cannot check save slot; card error.";
         return false;
     }
-    if (present) {
-        error = "Slot occupied. Choose an empty slot; no overwrite.";
+    if (state == SlotState::Recovery) {
+        error = "Slot has .part or .bak file; inspect on a computer.";
+        return false;
+    }
+    if (state == SlotState::Occupied && !overwrite) {
+        error = "Slot occupied. Overwrite confirmation required.";
+        return false;
+    }
+    if (state == SlotState::Empty && overwrite) {
+        error = "Slot changed; choose again.";
         return false;
     }
     const int fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
@@ -135,12 +160,15 @@ bool GameStorage::prepare_save(unsigned slot, std::string &path, std::string &er
     }
     pending_temp_ = temp;
     pending_final_ = final;
+    pending_backup_ = story_path_ + ".bak" + std::to_string(slot);
+    pending_overwrite_ = overwrite;
     path = temp;
     return true;
 }
 
 bool GameStorage::finish_save(bool success, std::string &error, bool card_available)
 {
+    error.clear();
     if (pending_temp_.empty()) {
         error = "No pending save.";
         return false;
@@ -148,20 +176,41 @@ bool GameStorage::finish_save(bool success, std::string &error, bool card_availa
     if (!card_available) {
         pending_temp_.clear();
         pending_final_.clear();
+        pending_backup_.clear();
+        pending_overwrite_ = false;
         error = "Card removed; temporary file may remain. Restart.";
         return false;
     }
-    bool present = true;
+    bool present = true, backup_present = true, backed_up = false;
+    if (success && pending_overwrite_) {
+        if (!exists(pending_backup_, backup_present) || backup_present ||
+            !exists(pending_final_, present) || !present ||
+            !publish_new_file(pending_final_, pending_backup_)) {
+            success = false;
+        } else {
+            backed_up = true;
+        }
+    }
     if (success && (!exists(pending_final_, present) || present ||
                     !publish_new_file(pending_temp_, pending_final_))) {
         success = false;
     }
+    if (backed_up) {
+        if (success) {
+            if (std::remove(pending_backup_.c_str()) != 0)
+                error = "Save completed; backup retained. Inspect card.";
+        } else if (!publish_new_file(pending_backup_, pending_final_)) {
+            error = "Save failed; previous save retained as .bak. Inspect card.";
+        }
+    }
     if (!success) {
         std::remove(pending_temp_.c_str());
-        error = "Save failed; existing slots were not replaced.";
+        if (error.empty()) error = "Save failed; existing save was not replaced.";
     }
     pending_temp_.clear();
     pending_final_.clear();
+    pending_backup_.clear();
+    pending_overwrite_ = false;
     return success;
 }
 

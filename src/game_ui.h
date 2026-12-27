@@ -11,6 +11,7 @@ struct GameUiCallbacks {
     bool (*submit)(void *, const char *);
     bool (*slot)(void *, unsigned);
     bool (*scan_keyboard)(void *);
+    SlotState (*slot_state)(void *, unsigned);
 };
 
 enum class GameKeyboardAction { Character, Backspace, Delete, Left, Right, Enter };
@@ -18,6 +19,7 @@ enum class GameKeyboardAction { Character, Backspace, Delete, Left, Right, Enter
 GameUi *game_ui_create(const StoryScan &stories, GameUiCallbacks callbacks, void *context);
 void game_ui_output(GameUi *ui, const char *text);
 void game_ui_waiting(GameUi *ui);
+void game_ui_save_result(GameUi *ui, bool success);
 void game_ui_choose_slot(GameUi *ui, bool saving);
 void game_ui_finished(GameUi *ui, const char *message);
 void game_ui_keyboard_action(GameUi *ui, GameKeyboardAction action, char character = 0);

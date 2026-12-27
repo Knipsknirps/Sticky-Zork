@@ -56,6 +56,53 @@ int main(int argc, char **argv)
     assert(storage.finish_save(true, error));
     assert(storage.restore_path(1, path, error));
     assert(!storage.prepare_save(1, path, error));
+    assert(storage.slot_state(1) == SlotState::Occupied);
+    assert(storage.slot_state(2) == SlotState::Empty);
+    assert(!storage.prepare_save(2, path, error, true));
+    assert(storage.prepare_save(1, path, error, true));
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << "new";
+    }
+    assert(!storage.finish_save(false, error));
+    {
+        std::ifstream in(root / "a.z3.save1");
+        std::string value;
+        in >> value;
+        assert(value == "old");
+    }
+    assert(storage.prepare_save(1, path, error, true));
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << "new";
+    }
+    assert(storage.finish_save(true, error));
+    {
+        std::ifstream in(root / "a.z3.save1");
+        std::string value;
+        in >> value;
+        assert(value == "new");
+    }
+    assert(!fs::exists(root / "a.z3.bak1"));
+    file("a.z3.bak1", 'x');
+    assert(storage.slot_state(1) == SlotState::Recovery);
+    assert(!storage.prepare_save(1, path, error, true));
+    fs::remove(root / "a.z3.bak1");
+    assert(storage.prepare_save(1, path, error, true));
+    file("a.z3.bak1", 'x');
+    assert(!storage.finish_save(true, error));
+    {
+        std::ifstream in(root / "a.z3.save1");
+        std::string value;
+        in >> value;
+        assert(value == "new");
+    }
+    assert(fs::exists(root / "a.z3.bak1"));
+    fs::remove(root / "a.z3.bak1");
+    fs::create_directory(root / "a.z3.save3");
+    assert(storage.slot_state(3) == SlotState::Error);
+    assert(!storage.prepare_save(3, path, error, true));
+    fs::remove(root / "a.z3.save3");
     assert(storage.prepare_save(2, path, error));
     {
         std::ofstream out(path, std::ios::binary | std::ios::trunc);

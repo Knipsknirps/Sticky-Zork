@@ -1911,7 +1911,7 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event,
     if (s_disabled && event != ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT) {
         return;
     }
-    ESP_LOGI(TAG, "GAP event: %d", (int)event);
+    ESP_LOGD(TAG, "GAP event: %d", (int)event);
 
     switch (event) {
     case ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT:
