@@ -5,8 +5,8 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
-#include <functional>
 #include <ios>
+#include <initializer_list>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -33,17 +33,17 @@ extern "C" {
 struct Replacement {
     uint32_t addr;
     uint32_t n;
-    std::vector<uint8_t> in;
-    std::vector<uint8_t> out;
-    std::function<bool()> active = [] { return true; };
+    std::initializer_list<uint8_t> in;
+    std::initializer_list<uint8_t> out;
+    bool (*active)() = nullptr;
 };
 
 struct Patch {
-    std::string title;
+    const char *title;
     const char (&serial)[sizeof header.serial + 1];
     uint16_t release;
     uint16_t checksum;
-    std::vector<Replacement> replacements;
+    std::initializer_list<Replacement> replacements;
 };
 
 // The Bureaucracy patch assumes that timed input is available, as it
@@ -65,7 +65,7 @@ static bool bureaucracy_active()
 }
 #endif
 
-static std::vector<Patch> base_patches = {
+static const Patch base_patches[] = {
     // In Arthur, there is a routine called INIT-STATUS-LINE which does this:
     //
     // <PUTB ,K-DIROUT-TBL 0 !\ >
@@ -542,7 +542,7 @@ static std::vector<Patch> base_patches = {
 #if defined(STICKY_TOUCH_GAME) && defined(ESP_PLATFORM)
 static const bool heap_after_base_patches = (sticky_early_heap_check("after base patches"), true);
 #endif
-static std::vector<Patch> v6_patches = {
+static const Patch v6_patches[] = {
     // There are two V6 hack patches for Arthur:
     //
     // 1. In the intro, two images are shown in immediate succession:
@@ -994,13 +994,13 @@ static std::vector<Patch> v6_patches = {
     },
 };
 
-static bool apply_patch(const Replacement &r)
+static bool apply_patch(uint32_t addr, uint32_t n, const uint8_t *in, const uint8_t *out)
 {
-    if (r.addr >= header.static_start &&
-        r.addr + r.n < memory_size &&
-        std::memcmp(&memory[r.addr], r.in.data(), r.n) == 0) {
+    if (addr >= header.static_start &&
+        addr < memory_size && n < memory_size - addr &&
+        std::memcmp(&memory[addr], in, n) == 0) {
 
-        std::memcpy(&memory[r.addr], r.out.data(), r.n);
+        std::memcpy(&memory[addr], out, n);
 
         return true;
     }
@@ -1011,7 +1011,8 @@ static bool apply_patch(const Replacement &r)
 #if defined(STICKY_TOUCH_GAME) && defined(ESP_PLATFORM)
 static const bool heap_after_v6_patches = (sticky_early_heap_check("after v6 patches"), true);
 #endif
-static void apply_patches(const std::vector<Patch> &patches)
+template <size_t N>
+static void apply_patches(const Patch (&patches)[N])
 {
     for (const auto &patch : patches) {
         if (std::memcmp(patch.serial, header.serial, sizeof header.serial) == 0 &&
@@ -1019,8 +1020,9 @@ static void apply_patches(const std::vector<Patch> &patches)
             patch.checksum == header.checksum) {
 
             for (const auto &replacement : patch.replacements) {
-                if (replacement.active()) {
-                    apply_patch(replacement);
+                if (!replacement.active || replacement.active()) {
+                    apply_patch(replacement.addr, replacement.n,
+                                replacement.in.begin(), replacement.out.begin());
                 }
             }
         }
@@ -1085,14 +1087,7 @@ void apply_user_patch(std::string patchstr)
         throw PatchStatus::SyntaxError();
     }
 
-    Replacement replacement = {
-        addr,
-        count,
-        in,
-        out,
-    };
-
-    if (!apply_patch(replacement)) {
+    if (!apply_patch(addr, count, in.data(), out.data())) {
         throw PatchStatus::NotFound();
     }
 }

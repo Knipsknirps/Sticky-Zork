@@ -36,6 +36,12 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I tests/heap_mocks -I src \
             tests/heap_diagnostics_test.cpp -o build/game-test/heap-diagnostics
           build/game-test/heap-diagnostics
+      - name: Test built-in and user story patches
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -ffunction-sections -fdata-sections \
+            -DZTERP_NO_CURSES -I components/bocfel tests/bocfel_patches_test.cpp \
+            -Wl,--gc-sections -o build/game-test/patches
+          build/game-test/patches
 
   touch-game:
     needs: lvgl-simulator
