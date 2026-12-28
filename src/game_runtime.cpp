@@ -346,9 +346,10 @@ void refresh_worker(void *)
                     ESP_LOGE(tag, "Display standby failed: %s", esp_err_to_name(error));
                     policy.failed();
                     xSemaphoreGive(refresh_signal);
+                } else {
+                    awake = false;
+                    panel_awake.store(false);
                 }
-                awake = false;
-                panel_awake.store(false);
             }
             continue;
         }
@@ -442,7 +443,7 @@ void wait_for_release(gpio_num_t pin)
     }
 }
 
-void wait_for_display()
+bool wait_for_display()
 {
     const TickType_t started = xTaskGetTickCount();
     while ((pending_frame.load() != displayed_frame.load() || panel_awake.load() ||
@@ -450,10 +451,16 @@ void wait_for_display()
            xTaskGetTickCount() - started < pdMS_TO_TICKS(15000)) {
         vTaskDelay(pdMS_TO_TICKS(50));
     }
+    return pending_frame.load() == displayed_frame.load() && !panel_awake.load() &&
+           refresh_phase.load() == RefreshPhase::Waiting;
 }
 
 void sleep_until_button(lv_display_t *display)
 {
+    if (pending_frame.load() != displayed_frame.load()) {
+        ESP_LOGW(tag, "Sleep postponed: display update pending");
+        return;
+    }
     bool ble_was_running = false;
     if (ble_ready && ble_keyboard_suspend(&ble_was_running) != ESP_OK) {
         ESP_LOGW(tag, "Sleep postponed: Bluetooth busy");
@@ -462,7 +469,15 @@ void sleep_until_button(lv_display_t *display)
     }
     game_ui_sleep_screen(ui, true);
     lv_refr_now(display);
-    wait_for_display();
+    if (!wait_for_display()) {
+        ESP_LOGE(tag, "Sleep postponed: display did not reach standby");
+        game_ui_sleep_screen(ui, false);
+        lv_refr_now(display);
+        if (ble_events) xQueueReset(ble_events);
+        ble_key_state = {};
+        if (ble_was_running) ble_keyboard_enable();
+        return;
+    }
     wait_for_release(button_top);
 
     for (const auto pin : sleep_held_pins) gpio_hold_en(pin);
@@ -668,6 +683,11 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
                      static_cast<unsigned long>(pending_frame.load()),
                      static_cast<unsigned long>(displayed_frame.load()),
                      static_cast<unsigned>(uxTaskGetStackHighWaterMark(refresh_task)));
+            ESP_LOGE(tag, "Display diagnosis: stage=%d (1=bitmap 2=commit) spi=%d busy_wait=%d busy_pin=%d last_command=0x%02x",
+                     seeed_epaper_panel_refresh_stage(),
+                     seeed_epaper_panel_spi_transfer_active(),
+                     seeed_epaper_panel_busy_wait_active(), gpio_get_level(GPIO_NUM_18),
+                     static_cast<unsigned>(seeed_epaper_panel_last_command()));
             pending_warning = true;
         }
         if (now - last_report >= pdMS_TO_TICKS(60000)) {

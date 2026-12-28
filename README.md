@@ -220,6 +220,10 @@ the device first. With a backed-up card inserted,
 check picker, touch keyboard, page buttons, story commands, all three save
 slots, restore after a restart, cancel, full card and removed-card handling.
 Watch the serial log at 115200 baud for allocation, stack and SPI errors.
+If a display update remains pending for 12 seconds, the log reports the
+refresh stage, whether an SPI transfer or BUSY wait is active, the BUSY pin
+level and the last panel command. This is diagnostic information, not a fix
+for a stalled update.
 It reports UI and timer-service stack headroom and free memory once per minute and interpreter
 stack headroom when the interpreter exits.
 Built-in Bocfel patch tables use static storage; the game UI started on a Sticky

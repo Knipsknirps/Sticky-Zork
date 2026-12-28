@@ -28,6 +28,10 @@ static const uint16_t kSsd2677ResetLowMs = 20U;
 static const uint16_t kSsd2677ResetHighMs = 10U;
 static const uint8_t kSsd2677ChipId = 0x07U;
 static atomic_bool s_busy_wait_active = ATOMIC_VAR_INIT(false);
+static atomic_bool s_spi_transfer_active = ATOMIC_VAR_INIT(false);
+static atomic_int s_last_command = ATOMIC_VAR_INIT(-1);
+/* 0: idle, 1: bitmap write, 2: commit. */
+static atomic_int s_refresh_stage = ATOMIC_VAR_INIT(0);
 
 static size_t packed_mono_stride(uint16_t width);
 static size_t packed_2bpp_stride(uint16_t width);
@@ -40,6 +44,21 @@ static uint64_t epaper_log_ms(void)
 bool seeed_epaper_panel_busy_wait_active(void)
 {
     return atomic_load_explicit(&s_busy_wait_active, memory_order_acquire);
+}
+
+bool seeed_epaper_panel_spi_transfer_active(void)
+{
+    return atomic_load_explicit(&s_spi_transfer_active, memory_order_acquire);
+}
+
+int seeed_epaper_panel_last_command(void)
+{
+    return atomic_load_explicit(&s_last_command, memory_order_acquire);
+}
+
+int seeed_epaper_panel_refresh_stage(void)
+{
+    return atomic_load_explicit(&s_refresh_stage, memory_order_acquire);
 }
 
 static const char *refresh_mode_name(seeed_epaper_refresh_mode_t mode)
@@ -610,7 +629,9 @@ static esp_err_t spi_write_level(seeed_epaper_panel_t *panel, int dc_level, cons
             .length = chunk * 8U,
             .tx_buffer = panel->spi_tx_buffer,
         };
+        atomic_store_explicit(&s_spi_transfer_active, true, memory_order_release);
         esp_err_t err = spi_device_transmit(panel->config.spi_handle, &trans);
+        atomic_store_explicit(&s_spi_transfer_active, false, memory_order_release);
         if (err != ESP_OK) {
             APP_EPAPER_DEBUG_LOGE(TAG,
                      "spi transmit failed: dc=%d chunk=%u remaining=%u total=%u elapsed=%llums err=%s",
@@ -638,6 +659,7 @@ static esp_err_t spi_write_level(seeed_epaper_panel_t *panel, int dc_level, cons
 
 esp_err_t seeed_epaper_panel_write_command(seeed_epaper_panel_t *panel, uint8_t command)
 {
+    atomic_store_explicit(&s_last_command, command, memory_order_release);
     APP_EPAPER_DEBUG_LOGD(TAG, "write command: 0x%02X", command);
     return spi_write_level(panel, 0, &command, sizeof(command));
 }
@@ -1957,15 +1979,16 @@ esp_err_t seeed_epaper_panel_refresh_area(seeed_epaper_panel_handle_t panel,
         .height = panel->info.height,
     };
     const seeed_epaper_area_t *effective_area = area != NULL ? area : &full_area;
-    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_bitmap(panel,
-                                                        effective_area,
-                                                        pixels,
-                                                        src_stride_bytes,
-                                                        input_format,
-                                                        mode),
-                        TAG,
-                        "write bitmap failed");
-    esp_err_t err = seeed_epaper_panel_commit(panel, effective_area, mode);
+    atomic_store_explicit(&s_refresh_stage, 1, memory_order_release);
+    esp_err_t err = seeed_epaper_panel_write_bitmap(panel, effective_area, pixels,
+                                                     src_stride_bytes, input_format, mode);
+    if (err == ESP_OK) {
+        atomic_store_explicit(&s_refresh_stage, 2, memory_order_release);
+        err = seeed_epaper_panel_commit(panel, effective_area, mode);
+    } else {
+        ESP_LOGE(TAG, "write bitmap failed: %s", esp_err_to_name(err));
+    }
+    atomic_store_explicit(&s_refresh_stage, 0, memory_order_release);
     APP_EPAPER_DEBUG_LOGI(TAG,
              "refresh_area done: mode=%s elapsed=%llums err=%s",
              refresh_mode_name(mode),

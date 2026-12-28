@@ -60,3 +60,14 @@ Operation und Ursache sind nicht bekannt; ein weiterer Hardwaretest mit
 zusätzlicher Display-Diagnose ist erforderlich.
 Status: [HW], Controller: SSD1677.
 Quelle: Nutzerlog vom 2026-12-28; Build https://github.com/Knipsknirps/Sticky-Zork/actions/runs/52307773300
+
+## 2026-12-28 Display-Hänger direkt nach Start (Sticky-Zork@28050f3)
+
+Der Nutzer meldet beim SSD1677 einen Hänger unmittelbar nach dem Start. Der
+erste Full-Refresh war erfolgreich; danach blieb der Worker bei
+`phase=updating pending=4 displayed=2` hängen. Die UI ignorierte Berührungen
+wegen des ausstehenden Frames. Es gab keinen Hinweis auf einen Aufruf des
+Schlafmodus; BLE war noch nicht aktiviert. Der genaue blockierende
+Treiberschritt und die Ursache sind weiterhin unbekannt.
+Status: [HW], Controller: SSD1677.
+Quelle: Nutzerlog vom 2026-12-28; Build https://github.com/Knipsknirps/Sticky-Zork/actions/runs/52320508665

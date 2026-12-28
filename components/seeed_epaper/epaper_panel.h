@@ -182,6 +182,9 @@ esp_err_t seeed_epaper_panel_wakeup(seeed_epaper_panel_handle_t panel,
                                     seeed_epaper_refresh_mode_t mode);
 
 bool seeed_epaper_panel_busy_wait_active(void);
+bool seeed_epaper_panel_spi_transfer_active(void);
+int seeed_epaper_panel_last_command(void);
+int seeed_epaper_panel_refresh_stage(void);
 
 #ifdef __cplusplus
 }
