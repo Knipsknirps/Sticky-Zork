@@ -31,3 +31,5 @@ void game_ui_scroll(GameUi *ui, bool older);
 const char *game_ui_text(GameUi *ui);
 const char *game_ui_input(GameUi *ui);
 void game_ui_slot_rect(GameUi *ui, unsigned slot, int *rect);
+// Full-screen picture shown while the device sleeps; covers any dialog.
+void game_ui_sleep_screen(GameUi *ui, bool visible);

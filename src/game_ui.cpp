@@ -23,6 +23,7 @@ struct GameUi {
     lv_obj_t *ble_status = nullptr;
     lv_obj_t *modal = nullptr;
     lv_obj_t *modal_cover = nullptr;
+    lv_obj_t *sleep_cover = nullptr;
     unsigned page = 0;
     bool waiting = false;
     bool awaiting_response = false;
@@ -602,6 +603,66 @@ const char *game_ui_text(GameUi *ui)
 const char *game_ui_input(GameUi *ui)
 {
     return ui->input ? lv_textarea_get_text(ui->input) : "";
+}
+
+void game_ui_sleep_screen(GameUi *ui, bool visible)
+{
+    if (!visible) {
+        if (ui->sleep_cover) lv_obj_delete(ui->sleep_cover);
+        ui->sleep_cover = nullptr;
+        return;
+    }
+    if (ui->sleep_cover) return;
+    lv_obj_t *cover = lv_obj_create(lv_layer_top());
+    ui->sleep_cover = cover;
+    lv_obj_set_pos(cover, 0, 0);
+    lv_obj_set_size(cover, 800, 480);
+    lv_obj_set_style_radius(cover, 0, 0);
+    lv_obj_set_style_border_width(cover, 0, 0);
+    lv_obj_set_style_pad_all(cover, 0, 0);
+    lv_obj_set_style_bg_color(cover, lv_color_white(), 0);
+    lv_obj_set_style_text_color(cover, lv_color_black(), 0);
+    lv_obj_set_scrollable(cover, false);
+
+    // A white house with a boarded front door and a small mailbox.
+    static const lv_point_precise_t roof[] = {{230, 170}, {400, 80}, {570, 170}, {230, 170}};
+    static const lv_point_precise_t ground[] = {{80, 330}, {720, 330}};
+    static const lv_point_precise_t boards[][2] = {
+        {{372, 258}, {428, 270}}, {{372, 290}, {428, 278}}, {{372, 306}, {428, 318}}};
+    auto line = [cover](const lv_point_precise_t *points, unsigned count) {
+        lv_obj_t *obj = lv_line_create(cover);
+        lv_line_set_points(obj, points, count);
+        lv_obj_set_style_line_width(obj, 4, 0);
+        lv_obj_set_style_line_color(obj, lv_color_black(), 0);
+    };
+    auto box = [cover](int x, int y, int w, int h, bool filled) {
+        lv_obj_t *obj = lv_obj_create(cover);
+        lv_obj_set_pos(obj, x, y);
+        lv_obj_set_size(obj, w, h);
+        lv_obj_set_style_radius(obj, 0, 0);
+        lv_obj_set_style_pad_all(obj, 0, 0);
+        lv_obj_set_style_border_width(obj, 4, 0);
+        lv_obj_set_style_border_color(obj, lv_color_black(), 0);
+        lv_obj_set_style_bg_color(obj, filled ? lv_color_black() : lv_color_white(), 0);
+    };
+    line(roof, 4);
+    box(250, 168, 300, 164, false);
+    box(275, 200, 55, 55, false);
+    box(470, 200, 55, 55, false);
+    box(368, 245, 64, 87, false);
+    for (const auto &board : boards) line(board, 2);
+    box(630, 290, 8, 42, true);
+    box(605, 260, 60, 34, false);
+    line(ground, 2);
+
+    lv_obj_t *title = lv_label_create(cover);
+    lv_label_set_text(title, "Sleeping");
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 360);
+    lv_obj_t *hint = lv_label_create(cover);
+    lv_label_set_text(hint, "Press the top button to wake");
+    lv_obj_set_style_text_font(hint, &lv_font_montserrat_24, 0);
+    lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 400);
 }
 
 void game_ui_slot_rect(GameUi *ui, unsigned slot, int *rect)

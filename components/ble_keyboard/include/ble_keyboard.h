@@ -6,6 +6,7 @@ extern "C" {
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "esp_err.h"
 
 /* Modifier key flags */
 #define KB_MOD_LCTRL   0x01
@@ -107,6 +108,11 @@ void ble_keyboard_enable(void);
  * while the rails go down (a USB keyboard losing its 5 V) cannot
  * restart BLE on a radio that is being switched off. */
 void ble_keyboard_shutdown(void);
+/* Stop the whole BLE stack (controller and Bluedroid), e.g. before light
+ * sleep. *was_running reports whether ble_keyboard_enable() should be
+ * called afterwards to restart it. Returns ESP_ERR_INVALID_STATE while the
+ * stack is still starting or connecting. */
+esp_err_t ble_keyboard_suspend(bool *was_running);
 /* Erase every stored keyboard bond and start scanning for a new
  * keyboard from scratch. Removes all bonded device entries from
  * the Bluedroid stack and from NVS, disconnects any currently-

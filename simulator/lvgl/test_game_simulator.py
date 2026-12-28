@@ -127,6 +127,15 @@ class GameSimulatorTest(unittest.TestCase):
             wait(2)
             self.assertEqual(sim.sim_game_input_placeholder(), b"Last: look")
             assert_idle_frame_stable()
+            awake_frame = ctypes.string_at(sim.sim_game_frame(), 800 * 480 * 3)
+            sim.sim_game_sleep_screen(1)
+            sim.sim_game_step(100)
+            self.assertNotEqual(ctypes.string_at(sim.sim_game_frame(), 800 * 480 * 3), awake_frame)
+            tap(240, 245)  # the covered keyboard must not receive touches
+            sim.sim_game_sleep_screen(0)
+            sim.sim_game_step(100)
+            self.assertEqual(sim.sim_game_input(), b"")
+            self.assertEqual(ctypes.string_at(sim.sim_game_frame(), 800 * 480 * 3), awake_frame)
             saved = root / "test.z3.save1"
             self.assertEqual(saved.read_bytes()[0:4], b"FORM")
             self.assertEqual(saved.read_bytes()[8:12], b"IFZS")

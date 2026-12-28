@@ -258,6 +258,7 @@ int sim_game_text_fits()
 }
 const uint8_t *sim_game_frame() { return rgb; }
 void sim_game_slot_rect(unsigned slot, int *rect) { game_ui_slot_rect(ui, slot, rect); }
+void sim_game_sleep_screen(int visible) { game_ui_sleep_screen(ui, visible != 0); }
 int sim_game_slot_has_border()
 {
     lv_obj_t *screen = lv_screen_active();

@@ -8,6 +8,7 @@
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
@@ -44,6 +45,8 @@ constexpr std::size_t render_size = width * height * sizeof(uint16_t);
 constexpr gpio_num_t card_detect = GPIO_NUM_11;
 constexpr gpio_num_t button_up = GPIO_NUM_5;
 constexpr gpio_num_t button_down = GPIO_NUM_6;
+constexpr gpio_num_t button_top = GPIO_NUM_4;
+constexpr TickType_t sleep_press = pdMS_TO_TICKS(1500);
 constexpr char game_dir[] = "/sdcard/games";
 
 enum class EventType : uint8_t { Output, Input, Save, Restore, SaveResult, Finished };
@@ -79,6 +82,7 @@ std::atomic<bool> card_lost{false};
 std::atomic<bool> quit_requested{false};
 std::atomic<uint32_t> pending_frame{0};
 std::atomic<uint32_t> displayed_frame{0};
+std::atomic<bool> panel_awake{false};
 enum class RefreshPhase : uint8_t { Waiting, Standby, Preparing, Updating, Retrying };
 std::atomic<RefreshPhase> refresh_phase{RefreshPhase::Waiting};
 // Keeps the command echo off the slow panel until the response can be drawn with it.
@@ -344,6 +348,7 @@ void refresh_worker(void *)
                     xSemaphoreGive(refresh_signal);
                 }
                 awake = false;
+                panel_awake.store(false);
             }
             continue;
         }
@@ -381,6 +386,7 @@ void refresh_worker(void *)
                      static_cast<unsigned>(area.width), static_cast<unsigned>(area.height),
                      static_cast<long long>((esp_timer_get_time() - started) / 1000));
             awake = true;
+            panel_awake.store(true);
             policy.completed(mode == SEEED_EPAPER_REFRESH_FULL);
             displayed_frame.store(revision);
         } else {
@@ -419,6 +425,65 @@ void poll_button(gpio_num_t pin, unsigned &held, bool older)
     } else {
         held = 0;
     }
+}
+
+// Outputs that must keep their level, or power and panel state are lost.
+constexpr gpio_num_t sleep_held_pins[] = {
+    GPIO_NUM_45, GPIO_NUM_46, // power latch
+    GPIO_NUM_47, GPIO_NUM_42, GPIO_NUM_10, // display, touch and SD power
+    GPIO_NUM_8, GPIO_NUM_15, GPIO_NUM_16, GPIO_NUM_17}; // SD CS, panel CS/DC/reset
+
+void wait_for_release(gpio_num_t pin)
+{
+    unsigned released = 0;
+    while (released < 3) {
+        released = gpio_get_level(pin) ? released + 1 : 0;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+void wait_for_display()
+{
+    const TickType_t started = xTaskGetTickCount();
+    while ((pending_frame.load() != displayed_frame.load() || panel_awake.load() ||
+            refresh_phase.load() != RefreshPhase::Waiting) &&
+           xTaskGetTickCount() - started < pdMS_TO_TICKS(15000)) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+}
+
+void sleep_until_button(lv_display_t *display)
+{
+    bool ble_was_running = false;
+    if (ble_ready && ble_keyboard_suspend(&ble_was_running) != ESP_OK) {
+        ESP_LOGW(tag, "Sleep postponed: Bluetooth busy");
+        game_ui_ble_status(ui, "Bluetooth busy;\nhold to sleep again");
+        return;
+    }
+    game_ui_sleep_screen(ui, true);
+    lv_refr_now(display);
+    wait_for_display();
+    wait_for_release(button_top);
+
+    for (const auto pin : sleep_held_pins) gpio_hold_en(pin);
+    // Keep the pull-up of the wake button instead of the sleep isolation.
+    gpio_sleep_sel_dis(button_top);
+    gpio_wakeup_enable(button_top, GPIO_INTR_LOW_LEVEL);
+    esp_sleep_enable_gpio_wakeup();
+    ESP_LOGI(tag, "Entering light sleep");
+    const esp_err_t error = esp_light_sleep_start();
+    gpio_wakeup_disable(button_top);
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
+    for (const auto pin : sleep_held_pins) gpio_hold_dis(pin);
+    if (error == ESP_OK) ESP_LOGI(tag, "Woke from light sleep");
+    else ESP_LOGE(tag, "Light sleep failed: %s", esp_err_to_name(error));
+
+    wait_for_release(button_top);
+    game_ui_sleep_screen(ui, false);
+    lv_refr_now(display);
+    if (ble_events) xQueueReset(ble_events);
+    ble_key_state = {};
+    if (ble_was_running) ble_keyboard_enable();
 }
 }
 
@@ -522,7 +587,7 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
     }
     if (!check_game_heap("after frame buffers and queues")) return ESP_FAIL;
     gpio_config_t keys = {};
-    keys.pin_bit_mask = (1ULL << button_up) | (1ULL << button_down);
+    keys.pin_bit_mask = (1ULL << button_up) | (1ULL << button_down) | (1ULL << button_top);
     keys.mode = GPIO_MODE_INPUT;
     keys.pull_up_en = GPIO_PULLUP_ENABLE;
     if (gpio_config(&keys) != ESP_OK) ESP_LOGE(tag, "Page button setup failed");
@@ -558,6 +623,8 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
     unsigned up = 0, down = 0;
+    TickType_t top_since = 0;
+    bool sleep_requested = false;
     bool removed_reported = false;
     TickType_t last_report = xTaskGetTickCount();
     TickType_t pending_since = 0;
@@ -567,6 +634,16 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
         if (ble_events) process_ble_events();
         poll_button(button_up, up, true);
         poll_button(button_down, down, false);
+        if (gpio_get_level(button_top) != 0) {
+            top_since = 0;
+            sleep_requested = false;
+        } else if (!top_since) {
+            top_since = xTaskGetTickCount();
+        } else if (!sleep_requested && xTaskGetTickCount() - top_since >= sleep_press &&
+                   !refresh_held.load() && !game_ui_awaiting_response(ui)) {
+            sleep_requested = true;
+            sleep_until_button(display);
+        }
         if (card_ready && gpio_get_level(card_detect) != 0 && !removed_reported) {
             card_lost.store(true);
             ESP_LOGE(tag, "SD card removed; restart after reinserting");

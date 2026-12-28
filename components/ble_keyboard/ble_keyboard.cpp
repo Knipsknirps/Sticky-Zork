@@ -60,6 +60,11 @@ void ble_keyboard_init(void)
 void ble_keyboard_init_idle(void)                                        {}
 void ble_keyboard_disable(void)                                          {}
 void ble_keyboard_enable(void)                                           {}
+esp_err_t ble_keyboard_suspend(bool *was_running)
+{
+    *was_running = false;
+    return ESP_OK;
+}
 void ble_keyboard_forget_all(void)                                       {}
 void ble_keyboard_set_callback(kb_event_callback_t /*cb*/)               {}
 void ble_keyboard_set_passkey_callback(ble_passkey_cb_t /*cb*/)          {}
@@ -198,6 +203,8 @@ static bool s_deferred = false;
 /* ble_keyboard_forget_all() while deferred: remove Bluedroid's own
  * bonds once the stack is up. */
 static bool s_forget_stack_pending = false;
+/* Set once ble_init_task() has finished, cleared by ble_keyboard_suspend(). */
+static volatile bool s_stack_ready = false;
 
 /* Helper: notify the UI of a human-readable status message */
 static void notify_status(const char *fmt, ...)
@@ -2394,6 +2401,7 @@ static void ble_init_task(void *arg)
         xTimerStart(s_startup_timer, 0);
     }
 
+    s_stack_ready = true;
     ESP_LOGI(TAG, "BLE keyboard host initialized");
     vTaskDelete(NULL);
 }
@@ -2458,9 +2466,14 @@ static esp_err_t ble_bring_up(void)
 #else
     /* Native BT controller path (ESP32-S3). */
 
-    /* Release Classic BT memory (ESP32-S3 is BLE-only) */
-    BLE_TRY(esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT));
-    ESP_LOGI(TAG, "Classic BT memory released");
+    /* Release Classic BT memory (ESP32-S3 is BLE-only). Only once:
+     * ble_keyboard_suspend() allows a second bring-up. */
+    static bool classic_released = false;
+    if (!classic_released) {
+        BLE_TRY(esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT));
+        classic_released = true;
+        ESP_LOGI(TAG, "Classic BT memory released");
+    }
 
     /* Initialize BT controller in BLE mode */
     esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
@@ -2618,6 +2631,73 @@ extern "C" void ble_keyboard_shutdown(void)
 {
     s_shutdown = true;
     ble_keyboard_disable();
+}
+
+static void delete_timer(TimerHandle_t &timer)
+{
+    if (timer) {
+        xTimerDelete(timer, pdMS_TO_TICKS(100));
+        timer = NULL;
+    }
+}
+
+extern "C" esp_err_t ble_keyboard_suspend(bool *was_running)
+{
+    *was_running = false;
+    if (s_deferred || esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_IDLE) {
+        return ESP_OK;
+    }
+    /* Tearing the stack down during bring-up or an open would race them. */
+    if ((!s_stack_ready && !s_shutdown) || s_connecting) return ESP_ERR_INVALID_STATE;
+    *was_running = !s_disabled;
+    ble_keyboard_disable();
+
+    /* HIDH refuses to deinit until the closed device record is gone. */
+    if (s_hidh_ready) {
+        esp_err_t err = ESP_FAIL;
+        for (int i = 0; i < 50 && err != ESP_OK; i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            err = esp_hidh_deinit();
+        }
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "esp_hidh_deinit: %s", esp_err_to_name(err));
+            if (*was_running) ble_keyboard_enable();
+            return err;
+        }
+        s_hidh_ready = false;
+    }
+    delete_timer(s_scan_timer);
+    delete_timer(s_reconn_timer);
+    delete_timer(s_startup_timer);
+    delete_timer(s_open_watchdog_timer);
+    delete_timer(s_open_stuck_timer);
+    delete_timer(s_led_timer);
+    delete_timer(s_pair_hold_timer);
+    delete_timer(s_subscribe_timer);
+
+    if (esp_bluedroid_get_status() == ESP_BLUEDROID_STATUS_ENABLED) esp_bluedroid_disable();
+    if (esp_bluedroid_get_status() == ESP_BLUEDROID_STATUS_INITIALIZED) esp_bluedroid_deinit();
+    if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_ENABLED) esp_bt_controller_disable();
+    esp_err_t err = ESP_OK;
+    if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_INITED) err = esp_bt_controller_deinit();
+
+    s_scan_params_ready = false;
+    s_scanning = false;
+    s_link_up = false;
+    s_open_in_flight = false;
+    s_open_returned = true;
+    s_force_close_on_open = false;
+    s_conn_update_pending = false;
+    s_hidh_dev = NULL;
+    s_connected = false;
+    s_prev_key_count = 0;
+    s_prev_report_len = 0;
+    s_report_fmt = REPORT_FMT_UNKNOWN;
+    s_stack_ready = false;
+    /* The next ble_keyboard_enable() brings the stack up again. */
+    s_deferred = true;
+    ESP_LOGI(TAG, "BLE stack stopped");
+    return err;
 }
 
 extern "C" void ble_keyboard_enable(void)

@@ -159,7 +159,13 @@ MENU provides SAVE, LOAD and QUIT. QUIT offers to save first, quit without
 saving, or cancel. After an explicit quit the device restarts into the story
 picker. A failed or cancelled save does not automatically quit; subsequent
 behavior depends on the story.
-The requested top-button sleep/wake mode is not implemented yet.
+Holding the top button for about 1.5 s puts the device into light sleep; a
+press of the same button wakes it. The game stays in memory, so no save is
+needed, but the story is lost if the battery runs out. Bluetooth is stopped
+before sleeping and restarted after waking; sleep is postponed while Bluetooth
+is still connecting. The microSD card stays powered: do not swap it while the
+device sleeps. Sleep current has not been measured, and this mode has not been
+verified on hardware yet.
 An accepted shortcut is shown as `Last: ...` in the empty input field until
 typing resumes; it is a visual hint, not editable command text.
 The transcript and input line use a larger font; hiding the keyboard shows more
