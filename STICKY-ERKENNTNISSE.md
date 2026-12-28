@@ -32,7 +32,8 @@ erfolgreicher Reconnect wurde nicht beobachtet. Freier interner Heap: ca.
 237 KB ohne BLE, ca. 72–85 KB mit BLE.
 
 Die Meldungen `sdspi_transaction ... command not supported` beim SD-Mount
-störten den Status: [HW], Controller: SSD1677.
+störten den Mount nicht; bei `chip_id=0xFF legacy fallback` lief das Display.
+Status: [HW], Controller: SSD1677.
 Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/40c7c69d5f3fe3ca3c893ddd374b91eb8dbc909f
 
 ## 2026-12-28 Light Sleep über die obere Taste (Sticky-Zork@606efd0)
@@ -40,7 +41,22 @@ Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/40c7c69d5f3fe3ca3c893d
 Langer Druck (1,5 s) auf GPIO4 startet Light Sleep, erneuter Druck weckt. Vorher
 wird der BLE-Stack (HIDH, Bluedroid, Controller) vollständig abgebaut und danach
 neu aufgebaut. Latch-, Stromversorgungs- und Panel-Steuerpins werden mit
-`gpio_hold_en` gehalten; für GPIO4 ist `gpio_sleep_sel_dis` gesetzt. Firmware-CI
-ist grün, Sleep/Wake, BLE nach dem Aufwachen und Ruhestrom sind ungeprüft.
+`gpio_hold_en` gehalten; für GPIO4 ist `gpio_sleep_sel_dis` gesetzt. Sleep/Wake,
+BLE nach dem Aufwachen und Ruhestrom sind ungeprüft. Der zuvor als erfolgreicher
+Build dieses Commits bezeichnete Workflow 52307773300 baute tatsächlich e87945a
+und enthält keinen Schlafmodus.
 Status: [Q] (nur Bildschirm: [SIM]), Controller: SSD1677.
 Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/606efd0cc59251350b18fcfa51172cc8e2918cc6
+
+## 2026-12-28 Display-Hänger nach Quit (Sticky-Zork@e87945a)
+
+Nach Spielstart, BLE-Verbindung, Laden und Quit startete die App wie vorgesehen
+neu. Danach wurde der erste Full-Refresh abgeschlossen, ein späteres Update
+blieb hängen: `phase=updating pending=4 displayed=2 worker stack free=4092`.
+Die UI lief weiter und ignorierte Touch wegen des ausstehenden Updates. Das Log
+weist den Build e87945a ohne Schlafmodus aus; daher ist der Hänger kein
+Nachweis für einen Fehler beim Eintritt in Light Sleep. Die blockierende
+Operation und Ursache sind nicht bekannt; ein weiterer Hardwaretest mit
+zusätzlicher Display-Diagnose ist erforderlich.
+Status: [HW], Controller: SSD1677.
+Quelle: Nutzerlog vom 2026-12-28; Build https://github.com/Knipsknirps/Sticky-Zork/actions/runs/52307773300
