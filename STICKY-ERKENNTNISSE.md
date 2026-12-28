@@ -32,6 +32,15 @@ erfolgreicher Reconnect wurde nicht beobachtet. Freier interner Heap: ca.
 237 KB ohne BLE, ca. 72–85 KB mit BLE.
 
 Die Meldungen `sdspi_transaction ... command not supported` beim SD-Mount
-störten den Mount nicht; bei `chip_id=0xFF legacy fallback` lief das Display.
-Status: [HW], Controller: SSD1677.
+störten den Status: [HW], Controller: SSD1677.
 Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/40c7c69d5f3fe3ca3c893ddd374b91eb8dbc909f
+
+## 2026-12-28 Light Sleep über die obere Taste (Sticky-Zork@606efd0)
+
+Langer Druck (1,5 s) auf GPIO4 startet Light Sleep, erneuter Druck weckt. Vorher
+wird der BLE-Stack (HIDH, Bluedroid, Controller) vollständig abgebaut und danach
+neu aufgebaut. Latch-, Stromversorgungs- und Panel-Steuerpins werden mit
+`gpio_hold_en` gehalten; für GPIO4 ist `gpio_sleep_sel_dis` gesetzt. Firmware-CI
+ist grün, Sleep/Wake, BLE nach dem Aufwachen und Ruhestrom sind ungeprüft.
+Status: [Q] (nur Bildschirm: [SIM]), Controller: SSD1677.
+Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/606efd0cc59251350b18fcfa51172cc8e2918cc6
