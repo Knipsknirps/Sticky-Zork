@@ -235,6 +235,7 @@ void sim_game_keyboard_action(unsigned action, char character)
     }
 }
 int sim_game_phase() { return phase; }
+int sim_game_awaiting_response() { return game_ui_awaiting_response(ui); }
 unsigned sim_game_yields() { return yield_count.load(); }
 const char *sim_game_text() { return game_ui_text(ui); }
 const char *sim_game_input() { return game_ui_input(ui); }

@@ -25,6 +25,7 @@ struct GameUi {
     lv_obj_t *modal_cover = nullptr;
     unsigned page = 0;
     bool waiting = false;
+    bool awaiting_response = false;
     bool keyboard_visible = true;
     bool slot_saving = false;
     bool quit_after_save = false;
@@ -114,6 +115,7 @@ bool submit(GameUi *ui, const char *command)
 {
     if (!ui->waiting || !ui->callbacks.submit(ui->context, command)) return false;
     ui->waiting = false;
+    ui->awaiting_response = true;
     lv_keyboard_set_textarea(ui->keyboard, nullptr);
     lv_obj_add_state(ui->input, LV_STATE_DISABLED);
     lv_label_set_text(ui->status, "Working...");
@@ -311,6 +313,7 @@ void send_slot(GameUi *ui, unsigned choice)
 {
     if (ui->callbacks.slot(ui->context, choice)) {
         if (!choice) ui->quit_after_save = false;
+        ui->awaiting_response = true;
         close_modal(ui);
         lv_label_set_text(ui->status, "Working...");
     }
@@ -478,6 +481,7 @@ void game_ui_output(GameUi *ui, const char *text)
 void game_ui_waiting(GameUi *ui)
 {
     ui->waiting = true;
+    ui->awaiting_response = false;
     lv_keyboard_set_textarea(ui->keyboard, ui->input);
     lv_obj_remove_state(ui->input, LV_STATE_DISABLED);
     lv_label_set_text(ui->status, "Tap; wait");
@@ -497,6 +501,7 @@ void game_ui_save_result(GameUi *ui, bool success)
 void game_ui_choose_slot(GameUi *ui, bool saving)
 {
     ui->slot_saving = saving;
+    ui->awaiting_response = false;
     create_modal(ui);
     lv_obj_t *label = lv_label_create(ui->modal);
     lv_label_set_text(label, saving ? "Save: choose a slot" :
@@ -523,9 +528,15 @@ void game_ui_choose_slot(GameUi *ui, bool saving)
     }
 }
 
+bool game_ui_awaiting_response(const GameUi *ui)
+{
+    return ui->awaiting_response;
+}
+
 void game_ui_finished(GameUi *ui, const char *message)
 {
     ui->waiting = false;
+    ui->awaiting_response = false;
     lv_keyboard_set_textarea(ui->keyboard, nullptr);
     lv_obj_add_state(ui->input, LV_STATE_DISABLED);
     game_ui_output(ui, message);

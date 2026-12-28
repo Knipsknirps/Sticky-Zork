@@ -81,6 +81,16 @@ std::atomic<uint32_t> pending_frame{0};
 std::atomic<uint32_t> displayed_frame{0};
 enum class RefreshPhase : uint8_t { Waiting, Standby, Preparing, Updating, Retrying };
 std::atomic<RefreshPhase> refresh_phase{RefreshPhase::Waiting};
+// Keeps the command echo off the slow panel until the response can be drawn with it.
+std::atomic<bool> refresh_held{false};
+TickType_t held_since;
+constexpr TickType_t max_refresh_hold = pdMS_TO_TICKS(1500);
+
+void hold_refresh()
+{
+    held_since = xTaskGetTickCount();
+    refresh_held.store(true);
+}
 const char *refresh_phase_name(RefreshPhase phase)
 {
     switch (phase) {
@@ -144,6 +154,7 @@ bool submit_command(void *, const char *command)
     std::snprintf(reply.text, sizeof(reply.text), "%s", command);
     if (xQueueSend(replies, &reply, 0) != pdTRUE) return false;
     if (std::strcmp(command, "/quit") == 0) quit_requested.store(true);
+    hold_refresh();
     return true;
 }
 
@@ -151,7 +162,9 @@ bool submit_slot(void *, unsigned choice)
 {
     Reply reply = {};
     reply.choice = choice;
-    return xQueueSend(replies, &reply, 0) == pdTRUE;
+    if (xQueueSend(replies, &reply, 0) != pdTRUE) return false;
+    hold_refresh();
+    return true;
 }
 
 SlotState get_slot_state(void *, unsigned slot)
@@ -297,7 +310,8 @@ void read_touch(lv_indev_t *, lv_indev_data_t *data)
     } else if (count >= 0) {
         touch_error_reported = false;
     }
-    const bool display_current = pending_frame.load() == displayed_frame.load();
+    const bool display_current = !refresh_held.load() &&
+                                 pending_frame.load() == displayed_frame.load();
     const bool accepted = gate.update(count > 0, display_current);
     if (count > 0 && !touching && !accepted && !display_current) {
         ESP_LOGI(tag, "Touch ignored while display update pending");
@@ -336,6 +350,7 @@ void refresh_worker(void *)
         if (!signaled) ESP_LOGW(tag, "Display wakeup missed; retrying pending frame");
         refresh_phase.store(RefreshPhase::Preparing);
         vTaskDelay(pdMS_TO_TICKS(30));
+        while (refresh_held.load()) vTaskDelay(pdMS_TO_TICKS(10));
         xSemaphoreTake(image_lock, portMAX_DELAY);
         const uint32_t revision = pending_frame.load();
         MonoDirtyArea dirty = {};
@@ -559,6 +574,11 @@ esp_err_t run_touch_game(seeed_epaper_panel_handle_t display_panel, GT911 &touch
             removed_reported = true;
         }
         lv_timer_handler();
+        if (refresh_held.load() && (!game_ui_awaiting_response(ui) ||
+                                    xTaskGetTickCount() - held_since >= max_refresh_hold)) {
+            lv_refr_now(display);
+            refresh_held.store(false);
+        }
         const TickType_t now = xTaskGetTickCount();
         if (pending_frame.load() == displayed_frame.load()) {
             pending_since = 0;

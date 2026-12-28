@@ -282,8 +282,11 @@ def run_failure(case):
             return
         elif case in ("occupied", "overwrite"):
             tick_until(2)
-            tap(660, 337)
+            sim.sim_game_keyboard_action(0, b"x")
+            sim.sim_game_keyboard_action(5, b"\0")  # Enter
+            assert sim.sim_game_awaiting_response() == 1
             tick_until(3)
+            assert sim.sim_game_awaiting_response() == 0  # slot dialog must be drawn
         else:
             tick_until(4)
         sim.sim_game_step(100)
