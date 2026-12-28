@@ -6,7 +6,13 @@ extern "C" {
 
 #include <stdint.h>
 #include <stdbool.h>
+
+#ifdef ESP_PLATFORM
 #include "esp_err.h"
+#else
+typedef int32_t esp_err_t;
+#define ESP_OK 0
+#endif
 
 /* Modifier key flags */
 #define KB_MOD_LCTRL   0x01
