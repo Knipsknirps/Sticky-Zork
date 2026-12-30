@@ -61,6 +61,7 @@ StoryScan scan_stories(const std::string &directory)
     }
     bool truncated = false;
     bool failed = false;
+    unsigned rejected = 0;
     unsigned scanned = 0;
     while (true) {
         errno = 0;
@@ -78,12 +79,21 @@ StoryScan scan_stories(const std::string &directory)
         const std::string path = directory + "/" + name;
         struct stat info = {};
         if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) ||
-            info.st_size < 64 || info.st_size > 128 * 1024) continue;
+            info.st_size < 64 || info.st_size > 128 * 1024) {
+            ++rejected;
+            continue;
+        }
         std::FILE *file = std::fopen(path.c_str(), "rb");
-        if (!file) continue;
+        if (!file) {
+            ++rejected;
+            continue;
+        }
         const int version = std::fgetc(file);
         const bool ok = std::fclose(file) == 0;
-        if (!ok || version != 3) continue;
+        if (!ok || version != 3) {
+            ++rejected;
+            continue;
+        }
         auto where = std::lower_bound(result.names.begin(), result.names.end(), name);
         result.names.insert(where, name);
         if (result.names.size() > max_stories) {
@@ -93,9 +103,12 @@ StoryScan scan_stories(const std::string &directory)
     }
     closedir(dir);
     if (failed) result.message = "Card read error. Restart with card inserted.";
-    else if (result.names.empty()) result.message = "No readable V3 .z3 files in /games.";
-    else if (truncated) result.message = "List limited: first 256 entries, up to 24 stories.";
-    else result.message = "Choose a V3 story";
+    else {
+        if (result.names.empty()) result.message = "No readable V3 .z3 files in /games.";
+        else result.message = "Choose a V3 story.";
+        if (truncated) result.message += " List limited.";
+        if (rejected) result.message += " Skipped " + std::to_string(rejected) + " invalid/unreadable .z3 file(s).";
+    }
     return result;
 }
 

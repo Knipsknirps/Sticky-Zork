@@ -151,7 +151,10 @@ On a backed-up FAT microSD card, put legally obtained V3 story files in
 examines at most 256 directory entries and shows up to 24 readable `.z3`
 files with printable ASCII names, sorted by name.
 The header version and 64-byte–128-KiB size are checked; Bocfel performs
-further validation. Select a
+further validation. Invalid or unreadable `.z3` files are omitted, and the
+picker reports their number. A file downloaded as a GitHub HTML page rather
+than raw story data is not a valid story file, even if its name ends in
+`.z3`. Download the actual binary from a source you may legally use. Select a
 story, enter commands with the touch keyboard and Enter, or use the directional,
 LOOK and INV shortcuts. GPIO5/GPIO6 page backward/forward; swipe down/up on the
 transcript to read older/newer text. Hide the keyboard for a larger transcript.

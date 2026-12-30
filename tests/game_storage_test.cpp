@@ -34,7 +34,18 @@ int main(int argc, char **argv)
     const StoryScan scan = scan_stories(root.string());
     assert(scan.names.size() == 2);
     assert(scan.names[0] == "a.z3" && scan.names[1] == "b.Z3");
+    assert(scan.message.find("Skipped 4 invalid/unreadable .z3") != std::string::npos);
     assert(scan_stories((root / "missing").string()).names.empty());
+    {
+        std::ofstream html(root / "zork2.z3", std::ios::binary);
+        html << std::string(207369, '<');
+    }
+    file("Zork2.z3", 3);
+    file("zork3.z3", 3);
+    const StoryScan mixed = scan_stories(root.string());
+    assert(mixed.names.size() == 4);
+    assert(mixed.names[0] == "Zork2.z3" && mixed.names[3] == "zork3.z3");
+    assert(mixed.message.find("Skipped 5 invalid/unreadable .z3") != std::string::npos);
     for (unsigned i = 0; i < 30; ++i) {
         const auto name = std::to_string(i) + ".z3";
         file(name.c_str(), 3);
