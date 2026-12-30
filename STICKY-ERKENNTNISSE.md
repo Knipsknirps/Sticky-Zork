@@ -101,3 +101,19 @@ andere interne Flash-Inhalte.
 Status: [HW], Controller: SSD1677.
 Quelle: Nutzerbestätigung vom 2026-12-30; Image aus
 https://github.com/Knipsknirps/Sticky-Zork/actions/runs/52725349057
+
+## 2026-12-30 Fehlende Story-Dateien auf Hardware (v0.2.0)
+
+Der Nutzer berichtet, dass `Zork2.z3` und `zork3.z3` im Verzeichnis `games`
+auf seinem Sticky nicht in der Story-Auswahl erscheinen, auch nach erneutem
+Flashen. Größe und Inhalt dieser konkreten Dateien sind nicht bekannt; die
+Ursache ist noch nicht ermittelt.
+Status: [HW], Controller: SSD1677.
+Quelle: Nutzerbericht vom 2026-12-30; Firmware
+https://github.com/Knipsknirps/Sticky-Zork/releases/tag/v0.2.0
+
+Im nativen LVGL-Simulator wurden drei erzeugte V3-Dateien mit den Namen
+`zork1.z3`, `Zork2.z3` und `zork3.z3` gemeinsam angezeigt. Dies bildet das
+Dateisystem der SD-Karte oder den SD-Zugriff auf der Hardware nicht nach.
+Status: [SIM], Controller: unabhängig.
+Quelle: https://github.com/Knipsknirps/Sticky-Zork/blob/9f7da8344c09a89d560341c3b2aa2ba9ff0ff45d/src/game_storage.cpp
