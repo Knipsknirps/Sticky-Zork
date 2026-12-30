@@ -89,3 +89,15 @@ Status: [Q], Controller: unabhängig.
 Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/025097c
 CI-Build: https://github.com/Knipsknirps/Sticky-Zork/actions/runs/52725349057 (grün).
 SHA-256 des Images: `bb4cb6e306cbaf1d475f0b8ebea070544720d6ec69940ab882e89d91ddcca140`.
+
+## 2026-12-30 Standalone-Firmware auf Hardware getestet (v0.2.0)
+
+Der Nutzer hat das vollständige Standalone-Image auf seinem reTerminal Sticky
+erfolgreich getestet. Das Testgerät hat den SSD1677-Controller. Daraus folgt
+keine Aussage über SSD2677. Das Image wird für v0.2.0 als Pre-Release
+veröffentlicht; der Flash-Vorgang ersetzt einen installierten Launcher und
+andere interne Flash-Inhalte.
+
+Status: [HW], Controller: SSD1677.
+Quelle: Nutzerbestätigung vom 2026-12-30; Image aus
+https://github.com/Knipsknirps/Sticky-Zork/actions/runs/52725349057
