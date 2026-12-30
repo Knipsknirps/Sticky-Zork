@@ -117,3 +117,20 @@ Im nativen LVGL-Simulator wurden drei erzeugte V3-Dateien mit den Namen
 Dateisystem der SD-Karte oder den SD-Zugriff auf der Hardware nicht nach.
 Status: [SIM], Controller: unabhängig.
 Quelle: https://github.com/Knipsknirps/Sticky-Zork/blob/9f7da8344c09a89d560341c3b2aa2ba9ff0ff45d/src/game_storage.cpp
+
+## 2026-12-30 Story-Dateien waren keine V3-Spieldateien (Sticky-Zork@b5f36b2)
+
+Der Nutzer prüfte die betroffenen Dateien: `zork2.z3`, `zork3.z3` und `s4.z3`
+begannen mit Byte `0x3c` und waren jeweils größer als 128 KiB; die angezeigte
+`zork1.z3` begann mit `0x03`. Die Dateien mit `0x3c` sind keine gültigen
+V3-Story-Dateien; ihr Anfang ist mit HTML vereinbar, ihr vollständiger Inhalt
+wurde nicht untersucht. Der Scanner blendete sie bislang ohne Hinweis aus.
+Status: [HW] (Nutzerbericht und Dateiprüfung), Controller: SSD1677.
+Quelle: Nutzerausgabe vom 2026-12-30; Firmware
+https://github.com/Knipsknirps/Sticky-Zork/releases/tag/v0.2.0
+
+Die Auswahl meldet nun die Anzahl ungültiger oder nicht lesbarer `.z3`-Dateien.
+Ein Hosttest deckt gültige und ungültige Dateien gemeinsam ab. Ein erneuter
+Test der geänderten Firmware auf Hardware steht aus.
+Status: [SIM], Controller: unabhängig.
+Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/b5f36b2b795b3be69de55b25a2d41cf70b2e03c1
