@@ -242,12 +242,18 @@ not established by the host tests.
 ### Standalone full-flash image
 
 For direct boot without an installed launcher, build the separate
-`sticky-game-standalone` environment. It uses the factory-app partition layout,
-not the app slot reserved by the Launcher:
+standalone image from the game build. The game app and its matching bootloader
+come from `sticky-game`; the factory partition table comes from the standard
+`sticky` build:
 
 ```sh
-IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-game.defaults' pio run -e sticky-game-standalone
-python3 simulator/merge.py .pio/build/sticky-game-standalone .pio/build/sticky-game-standalone/sticky-zork-standalone.bin
+pio run -e sticky
+IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-game.defaults' pio run -e sticky-game
+mkdir -p /tmp/sticky-game-standalone
+cp .pio/build/sticky-game/bootloader.bin /tmp/sticky-game-standalone/
+cp .pio/build/sticky/partitions.bin /tmp/sticky-game-standalone/
+cp .pio/build/sticky-game/firmware.bin /tmp/sticky-game-standalone/
+python3 simulator/merge.py /tmp/sticky-game-standalone /tmp/sticky-zork-standalone.bin
 ```
 
 The `sticky-zork-standalone` workflow artifact contains a complete 32 MB image

@@ -44,10 +44,15 @@ jobs:
           build/game-test/patches
 
   touch-game:
-    needs: lvgl-simulator
+    needs: [lvgl-simulator, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Download factory partition table
+        uses: actions/download-artifact@v7
+        with:
+          name: sticky-firmware
+          path: factory-layout
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -56,7 +61,6 @@ jobs:
       - name: Build touch game app
         run: |
           IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-game.defaults' pio run -e sticky-game
-          IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-game.defaults' pio run -e sticky-game-standalone
           grep -q '^CONFIG_FATFS_LFN_HEAP=y$' sdkconfig.sticky-game
           grep -q '^CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536$' sdkconfig.sticky-game
           grep -q '^CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768$' sdkconfig.sticky-game
@@ -68,9 +72,10 @@ jobs:
           grep -q '^CONFIG_BT_BLUEDROID_ENABLED=y$' sdkconfig.sticky-game
           grep -q '^CONFIG_HEAP_POISONING_LIGHT=y$' sdkconfig.sticky-game
           python3 -c 'from pathlib import Path; b=Path(".pio/build/sticky-game/firmware.bin").read_bytes(); assert b[0] == 0xe9 and int.from_bytes(b[12:14], "little") == 9 and int.from_bytes(b[28:32], "little") >= 256 and b[32:36] == bytes.fromhex("3254cdab") and b[80:112].split(bytes([0]))[0] == b"sticky_profile_v1" and len(b) <= 0x800000'
-          test -f .pio/build/sticky-game-standalone/bootloader.bin
-          test -f .pio/build/sticky-game-standalone/partitions.bin
-          test -f .pio/build/sticky-game-standalone/firmware.bin
+          mkdir -p .pio/build/sticky-game-standalone
+          cp .pio/build/sticky-game/bootloader.bin .pio/build/sticky-game-standalone/
+          cp factory-layout/partitions.bin .pio/build/sticky-game-standalone/
+          cp .pio/build/sticky-game/firmware.bin .pio/build/sticky-game-standalone/
           python3 simulator/merge.py .pio/build/sticky-game-standalone .pio/build/sticky-game-standalone/sticky-zork-standalone.bin
           python3 - <<'PY'
           import struct
