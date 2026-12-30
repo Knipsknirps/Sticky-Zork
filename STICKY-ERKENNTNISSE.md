@@ -74,13 +74,18 @@ Quelle: Nutzerlog vom 2026-12-28; Build https://github.com/Knipsknirps/Sticky-Zo
 
 ## 2026-12-30 Standalone-Flash-Image (Sticky-Zork@b45f7e0)
 
-Der Launcher-Build bleibt ein App-Image für den bmorcelli-Launcher. Das neue
-`sticky-game-standalone`-Profil nutzt stattdessen die Factory-App-Partition ab
-`0x10000`; die CI fügt Bootloader, Partitionstabelle und App zu einem 32-MB-
-Image zusammen, das direkt ab `0x0` gestartet werden soll. Dieses Flashen
-ersetzt den Launcher und andere interne Flash-Inhalte. Story-Dateien bleiben
-auf der microSD-Karte erforderlich und sind nicht im Image enthalten. Ein
-Hardware-Boot wurde nicht geprüft.
+Der Launcher-Build bleibt ein App-Image für den bmorcelli-Launcher. Das
+Standalone-Artefakt kombiniert den Bootloader und die App aus `sticky-game`
+mit der Factory-Partitionstabelle aus dem normalen `sticky`-Build. Die CI
+prüft ein 32-MB-Merged-Image mit Factory-App ab `0x10000` (8 MiB), Tabelle ab
+`0x8000` und Bootloader ab `0x0`. Ein zusätzlicher PlatformIO-Build mit neuem
+`sdkconfig`-Namen scheiterte an der LVGL-Komponentenerkennung; die CI verwendet
+deshalb die vorhandenen Builds. Das Image ist nicht auf Hardware gebootet;
+QEMU emuliert den benötigten Octal-PSRAM nicht. Flashen ab `0x0` ersetzt den
+Launcher und andere interne Flash-Inhalte. Story-Dateien bleiben auf der
+microSD-Karte erforderlich und sind nicht im Image enthalten.
 
 Status: [Q], Controller: unabhängig.
-Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/b45f7e02d64285b6e4d08f2156cf07c2370a3c79
+Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/025097c
+CI-Build: https://github.com/Knipsknirps/Sticky-Zork/actions/runs/52725349057 (grün).
+SHA-256 des Images: `bb4cb6e306cbaf1d475f0b8ebea070544720d6ec69940ab882e89d91ddcca140`.
