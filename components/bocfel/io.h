@@ -86,6 +86,9 @@ public:
     std::vector<uint16_t> readline();
     long filesize() const;
     void flush();
+#ifdef STICKY_BOCFEL_BRIDGE
+    bool close();
+#endif
 
 private:
     struct Backing {

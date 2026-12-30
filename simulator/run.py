@@ -28,6 +28,18 @@ FAILURES = (
     "SHA-256 comparison failed",
     "Probe failed.",
 )
+GAME_HEAP_EXPECTED = (
+    "sticky_heap early after heap init: internal=OK",
+    "sticky_heap early after PSRAM heap registration: internal=OK",
+    "sticky_heap early before constructors: internal=OK",
+    "sticky_heap early before base patches: internal=OK",
+    "sticky_heap early after base patches: internal=OK",
+    "sticky_heap early after v6 patches: internal=OK",
+    "sticky_heap early after constructors: internal=OK",
+    "sticky_heap early after secondary init: internal=OK",
+    "sticky_heap early app_main entry: internal=OK",
+    "sticky_heap early after QEMU DMA pool: internal=OK",
+)
 
 
 def build_flash_image(image_dir: Path, destination: Path) -> None:
@@ -50,6 +62,7 @@ def main() -> int:
     parser.add_argument("--flash", type=Path, help="boot an existing 32 MB merged image")
     parser.add_argument("--qemu", default="qemu-system-xtensa")
     parser.add_argument("--timeout", type=float, default=15)
+    parser.add_argument("--game-heap", action="store_true", help="check the game-only early heap probes")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be positive")
@@ -97,8 +110,11 @@ def main() -> int:
 
     log = output.decode("utf-8", errors="replace")
     print(log, end="" if log.endswith("\n") else "\n")
-    missing = [line for line in EXPECTED if line not in log]
+    expected = (*EXPECTED, *GAME_HEAP_EXPECTED) if args.game_heap else EXPECTED
+    missing = [line for line in expected if line not in log]
     failures = [line for line in FAILURES if line in log]
+    if args.game_heap and "internal=FAIL" in log:
+        failures.append("internal=FAIL")
     if missing or failures or not timed_out:
         if missing:
             print(f"Missing expected output: {', '.join(missing)}", file=sys.stderr)

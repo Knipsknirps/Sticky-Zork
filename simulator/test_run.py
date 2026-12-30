@@ -82,6 +82,27 @@ class SimulatorTests(unittest.TestCase):
         destination.write_bytes(b"short")
         self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
+    def test_game_heap_requires_every_probe_and_rejects_failures(self):
+        fake = self.root / "qemu"
+        command = [
+            sys.executable, str(Path(run.__file__)), "--images", str(self.root),
+            "--qemu", str(fake), "--timeout", "0.5", "--game-heap",
+        ]
+
+        def execute(lines):
+            fake.write_text(
+                "#!/usr/bin/env python3\nimport time\n"
+                + "".join(f"print({line!r}, flush=True)\n" for line in lines)
+                + "time.sleep(10)\n"
+            )
+            fake.chmod(0o755)
+            return subprocess.run(command, capture_output=True, text=True)
+
+        messages = (*run.EXPECTED, *run.GAME_HEAP_EXPECTED)
+        self.assertEqual(execute(messages).returncode, 0)
+        self.assertNotEqual(execute(messages[:-1]).returncode, 0)
+        self.assertNotEqual(execute((*messages, "sticky_heap early unexpected: internal=FAIL")).returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

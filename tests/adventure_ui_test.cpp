@@ -3,8 +3,21 @@
 
 #include <cassert>
 
+static std::size_t wide_letters(std::string_view text, void *)
+{
+    std::size_t width = 0;
+    for (char c : text) width += c == 'W' ? 3 : 1;
+    return width;
+}
+
 int main()
 {
+    AdventureUiModel proportional;
+    assert(proportional.append_text_fitted("ii WW W", 5, wide_letters, nullptr));
+    const auto fitted = proportional.visible_lines(5);
+    assert(fitted.size() == 4);
+    assert(fitted[0] == "ii" && fitted[1] == "W" && fitted[2] == "W" && fitted[3] == "W");
+    for (const auto &line : fitted) assert(wide_letters(line, nullptr) <= 5);
     AdventureUiModel ui;
     assert(ui.append_text("Look around the room.", 10));
     const auto wrapped = ui.visible_lines(4);

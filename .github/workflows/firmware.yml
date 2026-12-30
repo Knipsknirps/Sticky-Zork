@@ -10,12 +10,195 @@ permissions:
   contents: read
 
 jobs:
+  lvgl-simulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build native LVGL simulator
+        run: |
+          cmake -S simulator/lvgl -B simulator/lvgl/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build simulator/lvgl/build -j 2
+      - name: Exercise rendering and pointer input
+        run: python3 -m unittest discover -s simulator/lvgl -p 'test_*.py'
+      - name: Test card catalog and safe save slots
+        run: |
+          mkdir -p build/game-test
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src \
+            src/game_storage.cpp tests/game_storage_test.cpp -o build/game-test/storage
+          build/game-test/storage build/game-test/data
+          c++ -std=c++17 -O1 -DZTERP_NO_CURSES -DSTICKY_BOCFEL_BRIDGE -Dmain=bocfel_main \
+            -I components/bocfel \
+            $(find components/bocfel -maxdepth 1 -name '*.cpp' ! -name glkstart.cpp | sort) \
+            tests/bocfel_bridge_test.cpp -o build/game-test/bridge
+          timeout 20 build/game-test/bridge build/game-test/test.z3 build/game-test/test.sav
+      - name: Test heap diagnostic reporting
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I tests/heap_mocks -I src \
+            tests/heap_diagnostics_test.cpp -o build/game-test/heap-diagnostics
+          build/game-test/heap-diagnostics
+      - name: Test built-in and user story patches
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -ffunction-sections -fdata-sections \
+            -DZTERP_NO_CURSES -I components/bocfel tests/bocfel_patches_test.cpp \
+            -Wl,--gc-sections -o build/game-test/patches
+          build/game-test/patches
+
+  touch-game:
+    needs: [lvgl-simulator, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download factory partition table
+        uses: actions/download-artifact@v7
+        with:
+          name: sticky-firmware
+          path: factory-layout
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: python -m pip install platformio==6.2.0
+      - name: Build touch game app
+        run: |
+          IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-game.defaults' pio run -e sticky-game
+          grep -q '^CONFIG_FATFS_LFN_HEAP=y$' sdkconfig.sticky-game
+          grep -q '^CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536$' sdkconfig.sticky-game
+          grep -q '^CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768$' sdkconfig.sticky-game
+          grep -q '^CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=4096$' sdkconfig.sticky-game
+          grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC=y$' sdkconfig.sticky-game
+          grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=0x8$' sdkconfig.sticky-game
+          ! grep -q '^CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC=y$' sdkconfig.sticky-game
+          grep -q '^CONFIG_BT_ENABLED=y$' sdkconfig.sticky-game
+          grep -q '^CONFIG_BT_BLUEDROID_ENABLED=y$' sdkconfig.sticky-game
+          grep -q '^CONFIG_HEAP_POISONING_LIGHT=y$' sdkconfig.sticky-game
+          python3 -c 'from pathlib import Path; b=Path(".pio/build/sticky-game/firmware.bin").read_bytes(); assert b[0] == 0xe9 and int.from_bytes(b[12:14], "little") == 9 and int.from_bytes(b[28:32], "little") >= 256 and b[32:36] == bytes.fromhex("3254cdab") and b[80:112].split(bytes([0]))[0] == b"sticky_profile_v1" and len(b) <= 0x800000'
+          mkdir -p .pio/build/sticky-game-standalone
+          cp .pio/build/sticky-game/bootloader.bin .pio/build/sticky-game-standalone/
+          cp factory-layout/partitions.bin .pio/build/sticky-game-standalone/
+          cp .pio/build/sticky-game/firmware.bin .pio/build/sticky-game-standalone/
+          python3 simulator/merge.py .pio/build/sticky-game-standalone .pio/build/sticky-game-standalone/sticky-zork-standalone.bin
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+
+          partitions = Path(".pio/build/sticky-game-standalone/partitions.bin").read_bytes()
+          apps = []
+          for pos in range(0, len(partitions) - 31, 32):
+              if partitions[pos : pos + 2] != b"\xaa\x50":
+                  break
+              ptype, subtype, offset, size = struct.unpack_from("<BBII", partitions, pos + 2)
+              if ptype == 0:
+                  apps.append((subtype, offset, size))
+          assert apps == [(0, 0x10000, 0x800000)], apps
+
+          image = Path(".pio/build/sticky-game-standalone/sticky-zork-standalone.bin").read_bytes()
+          bootloader = Path(".pio/build/sticky-game-standalone/bootloader.bin").read_bytes()
+          app = Path(".pio/build/sticky-game-standalone/firmware.bin").read_bytes()
+          assert len(image) == 32 * 1024 * 1024
+          assert image[: len(bootloader)] == bootloader
+          assert image[0x8000 : 0x8000 + len(partitions)] == partitions
+          assert image[0x10000 : 0x10000 + len(app)] == app
+          assert image[0x10000] == 0xE9
+          PY
+          cp components/bocfel/LICENSE .pio/build/sticky-game/BOCFEL-LICENSE
+          cp third_party/draftling-LICENSE .pio/build/sticky-game/DRAFTLING-LICENSE
+          cp third_party/lvgl-LICENSE .pio/build/sticky-game/LVGL-LICENSE
+          cp third_party/sticky-bunny-LICENSE .pio/build/sticky-game/STICKY-BUNNY-LICENSE
+          for package in framework-espidf toolchain-xtensa-esp-elf; do
+            (cd "$HOME/.platformio/packages/$package" && \
+              find . -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' \) -print0 | \
+              tar --null -czf "$GITHUB_WORKSPACE/.pio/build/sticky-game/$package-licenses.tar.gz" -T -)
+          done
+          (cd .pio/libdeps/sticky-game/lvgl && \
+            find . -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'ofl*' -o -iname 'ufl*' \) -print0 | \
+            tar --null -czf "$GITHUB_WORKSPACE/.pio/build/sticky-game/lvgl-extra-licenses.tar.gz" -T -)
+      - name: Upload touch game app
+        uses: actions/upload-artifact@v6
+        with:
+          name: sticky-touch-game-prototype
+          path: |
+            .pio/build/sticky-game/firmware.bin
+            .pio/build/sticky-game/firmware.elf
+            .pio/build/sticky-game/BOCFEL-LICENSE
+            .pio/build/sticky-game/DRAFTLING-LICENSE
+            .pio/build/sticky-game/LVGL-LICENSE
+            .pio/build/sticky-game/STICKY-BUNNY-LICENSE
+            .pio/build/sticky-game/framework-espidf-licenses.tar.gz
+            .pio/build/sticky-game/toolchain-xtensa-esp-elf-licenses.tar.gz
+            .pio/build/sticky-game/lvgl-extra-licenses.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Upload standalone full-flash image
+        uses: actions/upload-artifact@v6
+        with:
+          name: sticky-zork-standalone
+          path: .pio/build/sticky-game-standalone/sticky-zork-standalone.bin
+          include-hidden-files: true
+          if-no-files-found: error
+
+  game-qemu-image:
+    needs: lvgl-simulator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: python -m pip install platformio==6.2.0
+      - name: Build game startup image for QEMU only
+        run: |
+          IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-game.defaults;sdkconfig.sticky-game-qemu.defaults' pio run -e sticky-game-qemu
+          grep -q '^CONFIG_SPIRAM_IGNORE_NOTFOUND=y$' sdkconfig.sticky-game-qemu
+          ! grep -q '^CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y$' sdkconfig.sticky-game-qemu
+          grep -q '^CONFIG_HEAP_POISONING_LIGHT=y$' sdkconfig.sticky-game-qemu
+          grep -q '^CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192$' sdkconfig.sticky-game-qemu
+      - name: Upload QEMU-only game image
+        uses: actions/upload-artifact@v6
+        with:
+          name: sticky-game-qemu-only
+          path: |
+            .pio/build/sticky-game-qemu/bootloader.bin
+            .pio/build/sticky-game-qemu/partitions.bin
+            .pio/build/sticky-game-qemu/firmware.bin
+            .pio/build/sticky-game-qemu/firmware.elf
+          include-hidden-files: true
+          if-no-files-found: error
+
   mockups:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - name: Check generated keyboard mockups
         run: python3 -m unittest discover -s tests -p 'test_keyboard_mockups.py'
+
+  lvgl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: python -m pip install platformio==6.2.0
+      - name: Build LVGL keyboard prototype
+        run: |
+          IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-lvgl.defaults' pio run -e sticky-lvgl
+          cp third_party/lvgl-LICENSE .pio/build/sticky-lvgl/LVGL-LICENSE
+          cp third_party/sticky-bunny-LICENSE .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
+          cp third_party/draftling-LICENSE .pio/build/sticky-lvgl/DRAFTLING-BLE-LICENSE
+      - name: Upload LVGL keyboard prototype app
+        uses: actions/upload-artifact@v6
+        with:
+          name: sticky-lvgl-prototype
+          path: |
+            .pio/build/sticky-lvgl/firmware.bin
+            .pio/build/sticky-lvgl/LVGL-LICENSE
+            .pio/build/sticky-lvgl/STICKY-BUNNY-LICENSE
+            .pio/build/sticky-lvgl/DRAFTLING-BLE-LICENSE
+          include-hidden-files: true
+          if-no-files-found: error
 
   build:
     runs-on: ubuntu-latest
@@ -46,10 +229,32 @@ jobs:
             src/graphics/canvas.cpp src/graphics/font.cpp src/graphics/panel_image.cpp \
             tests/panel_image_test.cpp -o /tmp/sticky-zork-panel-tests
           /tmp/sticky-zork-panel-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src/graphics \
+            tests/rgb565_mono_test.cpp -o /tmp/sticky-zork-rgb565-tests
+          /tmp/sticky-zork-rgb565-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src/graphics \
+            tests/mono_dirty_test.cpp -o /tmp/sticky-zork-mono-dirty-tests
+          /tmp/sticky-zork-mono-dirty-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src \
+            tests/touch_display_gate_test.cpp -o /tmp/sticky-zork-touch-gate-tests
+          /tmp/sticky-zork-touch-gate-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src/graphics \
+            tests/refresh_policy_test.cpp -o /tmp/sticky-zork-refresh-policy-tests
+          /tmp/sticky-zork-refresh-policy-tests
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I src -I components/ble_keyboard/include \
+            tests/ble_keymap_test.cpp -o /tmp/sticky-zork-ble-keymap-tests
+          /tmp/sticky-zork-ble-keymap-tests
           c++ -std=c++17 -O1 -DZTERP_NO_CURSES -Dmain=bocfel_main \
             $(find components/bocfel -maxdepth 1 -name '*.cpp' ! -name glkstart.cpp | sort) \
             tests/bocfel_host_main.cpp -o /tmp/sticky-zork-bocfel
           python3 tests/bocfel_smoke_test.py /tmp/sticky-zork-bocfel
+          mkdir -p build/bridge-test
+          c++ -std=c++17 -O1 -DZTERP_NO_CURSES -DSTICKY_BOCFEL_BRIDGE -Dmain=bocfel_main \
+            -I components/bocfel \
+            $(find components/bocfel -maxdepth 1 -name '*.cpp' ! -name glkstart.cpp | sort) \
+            tests/bocfel_bridge_test.cpp -o build/bridge-test/test
+          timeout 20 build/bridge-test/test build/bridge-test/test.z3 build/bridge-test/test.sav
       - name: Check firmware images
         run: |
           test -f .pio/build/sticky/bootloader.bin
@@ -74,9 +279,8 @@ jobs:
           path: .pio/build/sticky-serial/firmware.bin
           include-hidden-files: true
           if-no-files-found: error
-
   simulator:
-    needs: build
+    needs: [build, game-qemu-image]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -86,9 +290,16 @@ jobs:
         with:
           name: sticky-firmware
           path: firmware
+      - name: Download QEMU-only game image
+        uses: actions/download-artifact@v7
+        with:
+          name: sticky-game-qemu-only
+          path: game-qemu
       - name: Test simulator wrapper
         run: python3 -m unittest discover -s simulator -p 'test_*.py'
       - name: Build simulator
         run: docker build -f simulator/Dockerfile -t sticky-zork-simulator .
       - name: Boot the firmware
         run: docker run --rm --network none -v "$PWD/firmware:/firmware:ro" sticky-zork-simulator --flash /firmware/sticky-flash.bin
+      - name: Check game startup heap
+        run: docker run --rm --network none -v "$PWD/game-qemu:/firmware:ro" sticky-zork-simulator --images /firmware --game-heap

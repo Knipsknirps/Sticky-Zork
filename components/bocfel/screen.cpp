@@ -1048,7 +1048,13 @@ void show_message(const char *fmt, ...)
     }
 #else
     {
+#ifdef STICKY_BOCFEL_BRIDGE
+        const std::string rendered = "\n[" + message + "]\n";
+        IO::standard_out().write(rendered.data(), rendered.size());
+        IO::standard_out().flush();
+#else
         std::cout << "\n[" << message << "]\n";
+#endif
     }
 #endif
 }
@@ -4506,7 +4512,11 @@ void screen_read_bfhs(IO &io, bool autosave)
     };
 #else
     auto write = [](const std::string &msg) {
+#ifdef STICKY_BOCFEL_BRIDGE
+        IO::standard_out().write(msg.data(), msg.size());
+#else
         std::cout << msg;
+#endif
     };
 #endif
 

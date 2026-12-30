@@ -13,6 +13,8 @@ public:
     AdventureUiModel();
 
     bool append_text(std::string_view text, std::size_t columns);
+    using MeasureText = std::size_t (*)(std::string_view, void *);
+    bool append_text_fitted(std::string_view text, std::size_t width, MeasureText measure, void *context);
     std::vector<std::string> visible_lines(std::size_t count) const;
     void scroll_older(std::size_t amount, std::size_t visible_line_count);
     void scroll_newer(std::size_t amount);
