@@ -134,3 +134,12 @@ Ein Hosttest deckt gültige und ungültige Dateien gemeinsam ab. Ein erneuter
 Test der geänderten Firmware auf Hardware steht aus.
 Status: [SIM], Controller: unabhängig.
 Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/b5f36b2b795b3be69de55b25a2d41cf70b2e03c1
+
+## 2026-12-30 Story-Auswahl und Speichern auf Hardware (Sticky-Zork@b5f36b2)
+
+Der Nutzer berichtet, dass sich gültige `.z3`-Spiele auf seinem Sticky im
+Startbildschirm auswählen lassen. Speichern, Beenden und anschließendes Starten
+eines anderen Spiels funktionierten bei seinem Test wie erwartet.
+Status: [HW], Controller: SSD1677.
+Quelle: Nutzerbericht vom 2026-12-30; getesteter Build
+https://github.com/Knipsknirps/Sticky-Zork/actions/runs/52824988209
