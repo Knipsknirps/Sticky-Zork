@@ -71,3 +71,16 @@ Schlafmodus; BLE war noch nicht aktiviert. Der genaue blockierende
 Treiberschritt und die Ursache sind weiterhin unbekannt.
 Status: [HW], Controller: SSD1677.
 Quelle: Nutzerlog vom 2026-12-28; Build https://github.com/Knipsknirps/Sticky-Zork/actions/runs/52320508665
+
+## 2026-12-30 Standalone-Flash-Image (Sticky-Zork@b45f7e0)
+
+Der Launcher-Build bleibt ein App-Image für den bmorcelli-Launcher. Das neue
+`sticky-game-standalone`-Profil nutzt stattdessen die Factory-App-Partition ab
+`0x10000`; die CI fügt Bootloader, Partitionstabelle und App zu einem 32-MB-
+Image zusammen, das direkt ab `0x0` gestartet werden soll. Dieses Flashen
+ersetzt den Launcher und andere interne Flash-Inhalte. Story-Dateien bleiben
+auf der microSD-Karte erforderlich und sind nicht im Image enthalten. Ein
+Hardware-Boot wurde nicht geprüft.
+
+Status: [Q], Controller: unabhängig.
+Quelle: https://github.com/Knipsknirps/Sticky-Zork/commit/b45f7e02d64285b6e4d08f2156cf07c2370a3c79
