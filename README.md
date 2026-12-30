@@ -239,6 +239,36 @@ still need device validation.
 Display ghosting, refresh responsiveness, button behavior and long sessions are
 not established by the host tests.
 
+### Standalone full-flash image
+
+For direct boot without an installed launcher, build the separate
+`sticky-game-standalone` environment. It uses the factory-app partition layout,
+not the app slot reserved by the Launcher:
+
+```sh
+IDF_COMPONENT_MANAGER=0 SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.sticky-game.defaults' pio run -e sticky-game-standalone
+python3 simulator/merge.py .pio/build/sticky-game-standalone .pio/build/sticky-game-standalone/sticky-zork-standalone.bin
+```
+
+The `sticky-zork-standalone` workflow artifact contains a complete 32 MB image
+with its bootloader, factory-app partition table and game firmware. Flash that
+image at `0x0`; it boots directly and does not need a launcher. **This replaces
+the installed Launcher and all internal flash contents**, including NVS and
+Launcher storage. Back up anything needed before flashing. To keep using the
+Launcher for firmware switching, install the separate app-only
+`sticky-touch-game-prototype` artifact through
+[bmorcelli/Launcher](https://github.com/bmorcelli/Launcher) instead. The
+standalone image still requires a FAT microSD card with legally obtained V3
+story files in `/games`; story data is not bundled.
+
+Example flash command (replace `PORT` with the Sticky's serial device):
+
+```sh
+python -m esptool --chip esp32s3 -p PORT -b 460800 \
+  write_flash --flash_mode keep --flash_freq keep --flash_size keep \
+  0x0 sticky-zork-standalone.bin
+```
+
 For an interactive native test, build the LVGL simulator as above and run
 `python3 simulator/lvgl/game_run.py /path/to/games`. It uses the same game
 screen, interpreter and save-slot policy, but host threads/storage instead of
